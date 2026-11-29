@@ -89,7 +89,7 @@ String exportarMovimientosCsv({
       etiquetaEstado[m.estado]!,
       etiquetaOrigen[m.origenCaptura]!,
       _neutralizarFormula(m.clientId),
-      m.esAMeses ? textoDeMensualidad(m.mensualidad!, m.meses!, diferido: m.diferido) : '',
+      m.esAMeses ? textoDeMensualidad(m.mensualidad!, m.meses!, diferido: m.diferido, yaEnDeuda: m.yaEnDeuda) : '',
     ];
     buffer.writeln(fila.map(_celda).join(','));
   }
@@ -182,10 +182,17 @@ List<String> _columnasDeCategoria(Categoria? categoria, String idSiNoExiste) => 
 String _siNo(bool valor) => valor ? 'Sí' : 'No';
 
 /// "2 de 12": la columna Meses (spec §7.3.1). Si el primer pago se difirió
-/// ("empieza a pagar en 3 meses"), "1 de 12, diferido 3". La importación
-/// la lee con [leerMensualidad].
-String textoDeMensualidad(int mensualidad, int meses, {int? diferido}) =>
-    '$mensualidad de $meses${diferido == null || diferido == 0 ? '' : ', diferido $diferido'}';
+/// ("empieza a pagar en 3 meses"), "1 de 12, diferido 3"; si ya estaba
+/// contada en lo que se debía de la tarjeta (2026-11-29), "5 de 12, ya en
+/// la deuda". La importación la lee con [leerMensualidad].
+String textoDeMensualidad(int mensualidad, int meses, {int? diferido, bool yaEnDeuda = false}) =>
+    '$mensualidad de $meses${diferido == null || diferido == 0 ? '' : ', diferido $diferido'}'
+    '${yaEnDeuda ? ', $_textoYaEnDeuda' : ''}';
+
+const _textoYaEnDeuda = 'ya en la deuda';
+
+/// ¿La columna Meses dice que la mensualidad ya estaba contada en la deuda?
+bool mensualidadYaEnDeuda(String texto) => texto.toLowerCase().contains(_textoYaEnDeuda);
 
 /// Lo inverso de [textoDeMensualidad]: (mensualidad, meses, diferido —0 si
 /// no—); `null` si no se entiende o no tiene sentido (la mensualidad pasa
@@ -193,7 +200,7 @@ String textoDeMensualidad(int mensualidad, int meses, {int? diferido}) =>
 /// de 12).
 (int, int, int)? leerMensualidad(String texto) {
   final m = RegExp(r'^\s*(\d+)\s*(?:de|/)\s*(\d+)\s*(?:,\s*diferido\s*(\d+)(?:\s*mes(?:es)?)?\s*)?$')
-      .firstMatch(texto.toLowerCase());
+      .firstMatch(texto.toLowerCase().replaceFirst(RegExp(',\\s*$_textoYaEnDeuda\\s*\$'), ''));
   if (m == null) return null;
   final n = int.parse(m.group(1)!);
   final de = int.parse(m.group(2)!);

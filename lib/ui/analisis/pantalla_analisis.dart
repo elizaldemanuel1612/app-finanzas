@@ -343,6 +343,9 @@ class _PantallaAnalisisState extends State<PantallaAnalisis> {
         cuentaRepositorio: widget.cuentaRepositorio!,
         movimientoRepositorio: widget.movimientoRepositorio,
         ingreso: widget.perfil.ingresoBaseMensual,
+        perfil: widget.perfil,
+        categoriaRepositorio: widget.categoriaRepositorio,
+        cicloRepositorio: widget.cicloRepositorio,
       );
     } else if (vista == _Vista.ingresos) {
       cuerpo = VistaIngresos(

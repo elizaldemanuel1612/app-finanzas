@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/repositorios/categoria_repositorio.dart';
+import '../../data/repositorios/ciclo_repositorio.dart';
 import '../../data/repositorios/categoria_ingreso_repositorio.dart';
 import '../../data/repositorios/cuenta_repositorio.dart';
 import '../../data/repositorios/ingreso_extra_repositorio.dart';
@@ -35,6 +36,9 @@ class PantallaPatrimonio extends StatefulWidget {
   /// no pide categoría.
   final CategoriaIngresoRepositorio? categoriaIngresoRepositorio;
 
+  /// Para no eliminar mensualidades de ciclos ya cerrados sin reabrirlos.
+  final CicloRepositorio? cicloRepositorio;
+
   const PantallaPatrimonio({
     super.key,
     required this.perfil,
@@ -47,6 +51,7 @@ class PantallaPatrimonio extends StatefulWidget {
     required this.nombre,
     required this.alAbrirAjustes,
     this.categoriaIngresoRepositorio,
+    this.cicloRepositorio,
   });
 
   @override
@@ -87,6 +92,8 @@ class _PantallaPatrimonioState extends State<PantallaPatrimonio> {
                     movimientoCuentaRepositorio: widget.movimientoCuentaRepositorio,
                     ingresoExtraRepositorio: widget.ingresoExtraRepositorio,
                     categoriaIngresoRepositorio: widget.categoriaIngresoRepositorio,
+                    categoriaRepositorio: widget.categoriaRepositorio,
+                    cicloRepositorio: widget.cicloRepositorio,
                   ),
                 _Vista.objetivos => PantallaObjetivos(
                     embebida: true,

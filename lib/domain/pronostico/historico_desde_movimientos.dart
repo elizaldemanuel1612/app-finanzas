@@ -1,4 +1,5 @@
 import '../../core/ciclo.dart';
+import '../../core/money.dart';
 import '../modelos/categoria.dart';
 import '../modelos/estado_movimiento.dart';
 import '../modelos/movimiento.dart';
@@ -89,9 +90,18 @@ PronosticoCategoria pronosticoDeCategoria({
             m.cicloId == ciclo.id,
       )
       .toList();
+  // Las mensualidades de este ciclo que aún no llegan (compras a meses,
+  // spec §7.3.1) son gasto seguro, pero no ritmo: proyectarlas como si ya
+  // se hubieran gastado hoy inflaba el cierre al inicio del ciclo. Se
+  // apartan y se suman tal cual al final (2026-11-29).
+  final finDeHoy = DateTime(hoy.year, hoy.month, hoy.day + 1);
+  final porVenir = categoria is CategoriaVariable
+      ? [for (final m in movimientosCiclo) if (m.esAMeses && !m.fecha.isBefore(finDeHoy)) m]
+      : const <Movimiento>[];
+  if (porVenir.isNotEmpty) movimientosCiclo.removeWhere(porVenir.contains);
   final cerrados = _cerrados(todos, categoria.id, ciclo.id);
   final inicios = [for (final (id, _) in cerrados) inicioEstimadoDeCiclo(id, ciclo)];
-  return calcularPronosticoCategoria(
+  final pronostico = calcularPronosticoCategoria(
     categoria: categoria,
     cicloId: ciclo.id,
     fechaInicioCiclo: ciclo.fechaInicio,
@@ -107,4 +117,5 @@ PronosticoCategoria pronosticoDeCategoria({
     // Con un id que no se sabe leer no hay posición: avance de calendario.
     iniciosCiclosCerradosRecienteAAntiguo: inicios.contains(null) ? null : inicios.cast<DateTime>(),
   );
+  return porVenir.isEmpty ? pronostico : pronostico.conPorVenir(Dinero.suma(porVenir.map((m) => m.monto)));
 }

@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../core/result.dart';
 import '../../data/repositorios/ciclo_repositorio.dart';
+import '../../data/repositorios/movimiento_repositorio.dart';
+import '../../domain/cuentas/compra_a_meses.dart';
+import '../../domain/modelos/estado_movimiento.dart';
+import '../../domain/modelos/movimiento.dart';
 import '../../domain/ciclo_de_vida/cierre_ciclo.dart';
 import '../../domain/modelos/ciclo_guardado.dart';
 import '../../domain/reglas/ciclo_inmutable.dart';
@@ -61,5 +65,28 @@ Future<bool> asegurarCicloAbierto(
   final resultado = reabrirCiclo(guardado);
   if (resultado case Falla()) return false;
   await cicloRepositorio.guardar((resultado as Exito<CicloGuardado>).valor);
+  return true;
+}
+
+/// [asegurarCicloAbierto] para todo lo que se anula con [m]: si es una
+/// mensualidad, se va toda su compra a meses (spec §7.3.1), y las que ya
+/// pasaron pueden estar en otros ciclos ya cerrados. Los ciclos por venir
+/// nunca se han cerrado, así que no preguntan.
+Future<bool> asegurarCiclosAbiertosDe(
+  BuildContext context,
+  Movimiento m, {
+  required MovimientoRepositorio movimientoRepositorio,
+  required CicloRepositorio cicloRepositorio,
+}) async {
+  final ciclos = {m.cicloId};
+  if (m.esAMeses) {
+    for (final x in mensualidadesDe(m.compraId!, await movimientoRepositorio.listarTodos())) {
+      if (x.estado == EstadoMovimiento.activo) ciclos.add(x.cicloId);
+    }
+  }
+  for (final cicloId in ciclos) {
+    if (!context.mounted) return false;
+    if (!await asegurarCicloAbierto(context, cicloId: cicloId, cicloRepositorio: cicloRepositorio)) return false;
+  }
   return true;
 }

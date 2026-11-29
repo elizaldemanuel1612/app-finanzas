@@ -3,6 +3,8 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/money.dart';
 import '../../data/repositorios/cuenta_repositorio.dart';
+import '../../data/repositorios/movimiento_repositorio.dart';
+import '../../domain/cuentas/compra_a_meses.dart';
 import '../../domain/modelos/cuenta.dart';
 import '../comun/formato_dinero.dart';
 import '../comun/popscope_descartar.dart';
@@ -18,7 +20,18 @@ class PantallaEditarCuenta extends StatefulWidget {
   /// Al crear: el tipo ya elegido (por ejemplo, ahorro desde el cierre del ciclo).
   final TipoCuenta? tipoInicial;
 
-  const PantallaEditarCuenta({super.key, required this.cuentaRepositorio, this.existente, this.tipoInicial});
+  /// Al editar una tarjeta de crédito: sus gastos, para que la deuda que
+  /// se escriba no cuente doble las mensualidades por venir de sus compras
+  /// a meses (spec §7.3.1, 2026-11-29).
+  final MovimientoRepositorio? movimientoRepositorio;
+
+  const PantallaEditarCuenta({
+    super.key,
+    required this.cuentaRepositorio,
+    this.existente,
+    this.tipoInicial,
+    this.movimientoRepositorio,
+  });
 
   @override
   State<PantallaEditarCuenta> createState() => _PantallaEditarCuentaState();
@@ -58,6 +71,25 @@ class _PantallaEditarCuentaState extends State<PantallaEditarCuenta> {
   }
 
   bool get _esCredito => _tipo == TipoCuenta.credito;
+
+  /// Lo que falta de las compras a meses de esta tarjeta que suma a la
+  /// deuda: lo que se escriba como deuda ya lo incluye.
+  Dinero _aMeses = const Dinero.cero();
+
+  Future<Dinero> _mensualidadesPorVenir(DateTime desde) async {
+    final repo = widget.movimientoRepositorio;
+    final previa = widget.existente;
+    if (repo == null || previa == null) return const Dinero.cero();
+    return mensualidadesQueSuman(previa, await repo.listarTodos(), desde: desde);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _mensualidadesPorVenir(DateTime.now()).then((d) {
+      if (mounted && d.esPositivo) setState(() => _aMeses = d);
+    });
+  }
 
   @override
   void dispose() {
@@ -117,6 +149,21 @@ class _PantallaEditarCuentaState extends State<PantallaEditarCuenta> {
     setState(() => _guardando = true);
     final ahora = DateTime.now();
     final previa = widget.existente;
+    if (saldo != null && _esCredito) {
+      // Lo escrito es todo lo que se debe: las mensualidades por venir ya
+      // registradas van dentro, así que el saldo inicial se guarda sin
+      // ellas (si no, contarían doble).
+      final aMeses = await _mensualidadesPorVenir(ahora);
+      if (-saldo.centavos < aMeses.centavos) {
+        setState(() {
+          _guardando = false;
+          _error = 'Solo de tus compras a meses te faltan ${aMeses.formateado()}. '
+              'Escribe todo lo que debes, contando eso.';
+        });
+        return;
+      }
+      saldo = saldo + aMeses;
+    }
     final emoji = _emoji.text.trim().isEmpty ? '💳' : _emoji.text.trim();
     final cuenta = previa == null
         ? Cuenta(
@@ -231,11 +278,15 @@ class _PantallaEditarCuentaState extends State<PantallaEditarCuenta> {
                     labelText: _esCredito ? '¿Cuánto debes hoy?' : '¿Cuánto tienes hoy?',
                     prefixText: '\$ ',
                     helperText: _esCredito
-                        ? 'Lo de tu app del banco. Los gastos de antes de hoy no se suman.'
+                        ? _aMeses.esPositivo
+                            ? 'Todo lo que debes según tu banco, contando los ${_aMeses.formateado()} que te faltan '
+                                'de tus compras a meses.'
+                            : 'El saldo total de tu banco. Los gastos de antes de hoy no se suman. Si traes '
+                                'compras a meses, agrégalas después desde la tarjeta.'
                         : _tipo == TipoCuenta.ahorro
                             ? 'Lo que vale hoy, según tu banco o casa de bolsa.'
                             : 'Los gastos de antes de hoy no se descuentan.',
-                    helperMaxLines: 2,
+                    helperMaxLines: 4,
                   ),
                 ),
               ],

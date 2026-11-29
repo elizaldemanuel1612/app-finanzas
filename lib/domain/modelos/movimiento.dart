@@ -61,6 +61,12 @@ final class Movimiento {
   /// difirió. Con él, una compra puede ser de un solo pago ([meses] = 1).
   final int? diferido;
 
+  /// Mensualidad de una compra a meses que ya se traía y que **ya estaba
+  /// contada** en lo que se debía de la tarjeta (spec §7.3.1, 2026-11-29):
+  /// no vuelve a sumar a la deuda (`saldoDe`). En el presupuesto de su
+  /// ciclo y en el pago de su corte cuenta como cualquier otra.
+  final bool yaEnDeuda;
+
   /// ¿Es una mensualidad de una compra a meses?
   bool get esAMeses => compraId != null;
 
@@ -87,6 +93,7 @@ final class Movimiento {
     this.mensualidad,
     this.meses,
     this.diferido,
+    this.yaEnDeuda = false,
   });
 
   /// Copia con cambios — a propósito **no** acepta [cicloId] como
@@ -115,6 +122,7 @@ final class Movimiento {
     int? mensualidad,
     int? meses,
     int? diferido,
+    bool? yaEnDeuda,
   }) =>
       Movimiento(
         id: id ?? this.id,
@@ -139,6 +147,7 @@ final class Movimiento {
         mensualidad: mensualidad ?? this.mensualidad,
         meses: meses ?? this.meses,
         diferido: diferido ?? this.diferido,
+        yaEnDeuda: yaEnDeuda ?? this.yaEnDeuda,
       );
 
   /// Nombres de campo iguales a los del documento `movimientos/{movId}`
@@ -167,6 +176,7 @@ final class Movimiento {
         if (mensualidad != null) 'mensualidad': mensualidad,
         if (meses != null) 'meses': meses,
         if (diferido != null) 'diferido': diferido,
+        if (yaEnDeuda) 'yaEnDeuda': true,
       };
 
   factory Movimiento.fromJson(Map<String, dynamic> json) => Movimiento(
@@ -195,6 +205,7 @@ final class Movimiento {
         mensualidad: json['mensualidad'] as int?,
         meses: json['meses'] as int?,
         diferido: json['diferido'] as int?,
+        yaEnDeuda: json['yaEnDeuda'] as bool? ?? false,
       );
 
   @override
@@ -221,7 +232,8 @@ final class Movimiento {
       other.compraId == compraId &&
       other.mensualidad == mensualidad &&
       other.meses == meses &&
-      other.diferido == diferido;
+      other.diferido == diferido &&
+      other.yaEnDeuda == yaEnDeuda;
 
   @override
   int get hashCode => Object.hashAll([
@@ -247,6 +259,7 @@ final class Movimiento {
         mensualidad,
         meses,
         diferido,
+        yaEnDeuda,
       ]);
 
   @override

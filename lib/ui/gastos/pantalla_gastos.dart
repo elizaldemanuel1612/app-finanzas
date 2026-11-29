@@ -618,7 +618,13 @@ class _ListaAgrupadaPorDia extends StatelessWidget {
   /// Deslizar a la izquierda anula al instante y ofrece Deshacer
   /// (componentes/Renglon.md); nada se borra (regla #3).
   Future<bool> _anular(BuildContext context, Movimiento m) async {
-    final puedeModificar = await asegurarCicloAbierto(context, cicloId: m.cicloId, cicloRepositorio: cicloRepositorio);
+    // Una mensualidad se lleva toda su compra: se revisan todos sus ciclos.
+    final puedeModificar = await asegurarCiclosAbiertosDe(
+      context,
+      m,
+      movimientoRepositorio: movimientoRepositorio,
+      cicloRepositorio: cicloRepositorio,
+    );
     if (!puedeModificar || !context.mounted) return false;
     await anularGasto(movimientoRepositorio, m);
     onCambio();

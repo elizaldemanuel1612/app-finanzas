@@ -4,6 +4,8 @@ import 'package:uuid/uuid.dart';
 import '../../core/money.dart';
 import '../../core/result.dart';
 import '../../data/repositorios/categoria_ingreso_repositorio.dart';
+import '../../data/repositorios/categoria_repositorio.dart';
+import '../../data/repositorios/ciclo_repositorio.dart';
 import '../../data/repositorios/cuenta_repositorio.dart';
 import '../../data/repositorios/ingreso_extra_repositorio.dart';
 import '../../data/repositorios/movimiento_cuenta_repositorio.dart';
@@ -30,6 +32,8 @@ import '../comun/tema.dart';
 import 'color_saldo.dart';
 import 'frase_pago.dart';
 import 'hoja_apartado.dart';
+import 'hoja_compra_a_meses.dart';
+import 'pantalla_compra_en_curso.dart';
 import 'hoja_transferencia.dart';
 import 'pantalla_editar_cuenta.dart';
 import '../comun/hoja.dart';
@@ -50,6 +54,13 @@ class PantallaDetalleCuenta extends StatefulWidget {
   /// no pide categoría.
   final CategoriaIngresoRepositorio? categoriaIngresoRepositorio;
 
+  /// Categorías de gasto, para agregar una compra a meses que ya se traía
+  /// (spec §7.3.1, 2026-11-29); sin él, no se ofrece.
+  final CategoriaRepositorio? categoriaRepositorio;
+
+  /// Para no eliminar mensualidades de ciclos ya cerrados sin reabrirlos.
+  final CicloRepositorio? cicloRepositorio;
+
   const PantallaDetalleCuenta({
     super.key,
     required this.cuenta,
@@ -59,6 +70,8 @@ class PantallaDetalleCuenta extends StatefulWidget {
     required this.movimientoCuentaRepositorio,
     required this.ingresoExtraRepositorio,
     this.categoriaIngresoRepositorio,
+    this.categoriaRepositorio,
+    this.cicloRepositorio,
   });
 
   @override
@@ -137,7 +150,9 @@ class _PantallaDetalleCuentaState extends State<PantallaDetalleCuenta> {
           (
             fecha: g.fecha,
             texto: g.esAMeses ? '${g.descripcion} · ${g.mensualidad} de ${g.meses} meses' : g.descripcion,
-            efecto: Dinero(-g.monto.centavos),
+            // Una mensualidad que ya estaba contada en lo que se debía no
+            // mueve la deuda: se muestra, sin efecto.
+            efecto: g.yaEnDeuda && cuenta.llevaSaldo ? const Dinero.cero() : Dinero(-g.monto.centavos),
             deCuenta: null,
           ),
       for (final a in abonos)
@@ -162,13 +177,69 @@ class _PantallaDetalleCuentaState extends State<PantallaDetalleCuenta> {
   Future<void> _editar() async {
     final guardada = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => PantallaEditarCuenta(cuentaRepositorio: widget.cuentaRepositorio, existente: _cuenta),
+        builder: (_) => PantallaEditarCuenta(
+          cuentaRepositorio: widget.cuentaRepositorio,
+          existente: _cuenta,
+          movimientoRepositorio: widget.movimientoRepositorio,
+        ),
       ),
     );
     if (guardada == true) await _cargar();
   }
 
+  /// Una compra a meses que ya se traía (spec §7.3.1, 2026-11-29).
+  Future<void> _agregarCompraEnCurso() async {
+    final categorias = widget.categoriaRepositorio;
+    if (categorias == null) return;
+    final guardada = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PantallaCompraEnCurso(
+          perfil: widget.perfil,
+          categoriaRepositorio: categorias,
+          movimientoRepositorio: widget.movimientoRepositorio,
+          tarjetas: [_cuenta],
+        ),
+      ),
+    );
+    if (guardada == true) await _cargar();
+  }
+
+  Future<void> _verCompra(CompraAMeses compra) async {
+    final eliminada = await mostrarHojaCompraAMeses(
+      context,
+      compra: compra,
+      nombreCuenta: _cuenta.nombre,
+      movimientoRepositorio: widget.movimientoRepositorio,
+      llevaSaldo: _cuenta.llevaSaldo,
+      cicloRepositorio: widget.cicloRepositorio,
+    );
+    if (eliminada) await _cargar();
+  }
+
   Future<void> _archivar() async {
+    // Archivada deja de contar en lo que debes y en tu patrimonio, pero sus
+    // mensualidades siguen llegando: que no pase sin querer.
+    final saldo = _saldo;
+    final debe = _cuenta.tipo == TipoCuenta.credito && saldo != null && saldo.esNegativo;
+    if (_cuenta.activa && (_compras.isNotEmpty || debe)) {
+      final falta = Dinero.suma(_compras.map((c) => c.falta));
+      final si = await showDialog<bool>(
+        context: context,
+        builder: (contexto) => AlertDialog(
+          title: Text('¿Archivar ${_cuenta.nombre}?'),
+          content: Text(
+            '${_compras.isEmpty ? 'Todavía debes ${Dinero(-saldo!.centavos).formateado()} en esta tarjeta' : 'Todavía te faltan ${falta.formateado()} de compras a meses con esta tarjeta'}. '
+            'Archivada deja de contar en lo que debes y en tu patrimonio'
+            '${_compras.isEmpty ? '.' : ', pero sus mensualidades siguen entrando a tu presupuesto y a Análisis → A meses.'}',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(contexto, false), child: const Text('Cancelar')),
+            TextButton(onPressed: () => Navigator.pop(contexto, true), child: const Text('Archivar')),
+          ],
+        ),
+      );
+      if (si != true) return;
+    }
     await widget.cuentaRepositorio.guardar(_cuenta.copyWith(activa: !_cuenta.activa));
     await _cargar();
   }
@@ -276,6 +347,8 @@ class _PantallaDetalleCuentaState extends State<PantallaDetalleCuenta> {
         movimientoCuentaRepositorio: widget.movimientoCuentaRepositorio,
         ingresoExtraRepositorio: widget.ingresoExtraRepositorio,
         categoriaIngresoRepositorio: widget.categoriaIngresoRepositorio,
+        categoriaRepositorio: widget.categoriaRepositorio,
+        cicloRepositorio: widget.cicloRepositorio,
       ),
     ));
     await _cargar();
@@ -338,6 +411,7 @@ class _PantallaDetalleCuentaState extends State<PantallaDetalleCuenta> {
         esCredito: esCredito,
         esAhorro: _cuenta.tipo == TipoCuenta.ahorro,
         limite: limite,
+        aMeses: esCredito ? Dinero.suma(_compras.map((c) => c.falta)) : const Dinero.cero(),
       ),
     );
     if (respuesta == null) return;
@@ -554,11 +628,12 @@ class _PantallaDetalleCuentaState extends State<PantallaDetalleCuenta> {
                     onAccion: _editar,
                   ),
                 ],
-                if (_compras.isNotEmpty) ...[
+                if (_compras.isNotEmpty || (esCredito && _cuenta.activa && widget.categoriaRepositorio != null))
                   EncabezadoSeccion(
                     titulo: 'A meses sin intereses',
-                    dato: 'Faltan ${enPesos(Dinero.suma(_compras.map((c) => c.falta)))}',
+                    dato: _compras.isEmpty ? null : 'Faltan ${enPesos(Dinero.suma(_compras.map((c) => c.falta)))}',
                   ),
+                if (_compras.isNotEmpty) ...[
                   TarjetaApp.lista(renglones: [
                     for (final c in _compras)
                       RenglonApp(
@@ -571,6 +646,7 @@ class _PantallaDetalleCuentaState extends State<PantallaDetalleCuenta> {
                                 : 'Empiezas en ${mesEnPalabras(c.primerPago, hoy: DateTime.now())} · '
                                     '${c.meses} de ${enPesos(c.mensualidad)}',
                         monto: c.falta.formateado(),
+                        onTap: () => _verCompra(c),
                       ),
                   ]),
                   Padding(
@@ -580,6 +656,23 @@ class _PantallaDetalleCuentaState extends State<PantallaDetalleCuenta> {
                       'El resumen de todas está en Análisis → A meses.',
                       style: textos.etiqueta,
                     ),
+                  ),
+                ],
+                if (esCredito && _cuenta.activa && widget.categoriaRepositorio != null) ...[
+                  if (_compras.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 0, 4, 0),
+                      child: Text(
+                        '¿Ya traes compras a meses con esta tarjeta? Agrégalas para ver cuánto te falta y '
+                        'cuánto pagas al mes.',
+                        style: textos.etiqueta,
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: _agregarCompraEnCurso,
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Agregar una compra que ya traías'),
                   ),
                 ],
                 if (conApartados) ...[
@@ -627,7 +720,9 @@ class _PantallaDetalleCuentaState extends State<PantallaDetalleCuenta> {
                     title: Text(r.texto),
                     subtitle: Text('${r.fecha.day}/${r.fecha.month}/${r.fecha.year}'),
                     trailing: Text(
-                      '${r.efecto.esNegativo ? '−' : '+'}${Dinero(r.efecto.centavos.abs()).formateado()}',
+                      r.efecto.esCero
+                          ? 'Ya contada'
+                          : '${r.efecto.esNegativo ? '−' : '+'}${Dinero(r.efecto.centavos.abs()).formateado()}',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         color: r.efecto.esNegativo ? ColoresApp.tinta : ColoresApp.verdeTexto,
@@ -834,7 +929,17 @@ class _DialogoAjuste extends StatefulWidget {
   /// el crédito disponible (2026-11-07).
   final Dinero? limite;
 
-  const _DialogoAjuste({required this.saldo, this.esCredito = false, this.esAhorro = false, this.limite});
+  /// Lo que falta de las compras a meses de la tarjeta: es parte de lo que
+  /// se debe, y se recuerda para que lo escrito lo incluya (2026-11-29).
+  final Dinero aMeses;
+
+  const _DialogoAjuste({
+    required this.saldo,
+    this.esCredito = false,
+    this.esAhorro = false,
+    this.limite,
+    this.aMeses = const Dinero.cero(),
+  });
 
   @override
   State<_DialogoAjuste> createState() => _DialogoAjusteState();
@@ -904,8 +1009,12 @@ class _DialogoAjusteState extends State<_DialogoAjuste> {
                       ? 'Crédito disponible'
                       : 'Lo que debes según tu banco',
               prefixText: '\$ ',
-              helperText: _porDisponible ? 'Con tu límite de ${widget.limite!.formateado()} calculamos lo que debes.' : null,
-              helperMaxLines: 2,
+              helperText: _porDisponible
+                  ? 'Con tu límite de ${widget.limite!.formateado()} calculamos lo que debes.'
+                  : widget.aMeses.esPositivo
+                      ? 'Todo lo que debes, contando los ${widget.aMeses.formateado()} que te faltan a meses.'
+                      : null,
+              helperMaxLines: 3,
             ),
           ),
         ],

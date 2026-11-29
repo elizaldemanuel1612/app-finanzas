@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
 import '../../data/repositorios/categoria_ingreso_repositorio.dart';
+import '../../data/repositorios/categoria_repositorio.dart';
+import '../../data/repositorios/ciclo_repositorio.dart';
 import '../../data/repositorios/cuenta_repositorio.dart';
 import '../../data/repositorios/ingreso_extra_repositorio.dart';
 import '../../data/repositorios/movimiento_cuenta_repositorio.dart';
@@ -39,6 +41,13 @@ class PantallaCuentas extends StatefulWidget {
   /// no pide categoría.
   final CategoriaIngresoRepositorio? categoriaIngresoRepositorio;
 
+  /// Categorías de gasto, para agregar compras a meses que ya se traían
+  /// desde una tarjeta (spec §7.3.1).
+  final CategoriaRepositorio? categoriaRepositorio;
+
+  /// Para no eliminar mensualidades de ciclos ya cerrados sin reabrirlos.
+  final CicloRepositorio? cicloRepositorio;
+
   const PantallaCuentas({
     super.key,
     this.embebida = false,
@@ -48,6 +57,8 @@ class PantallaCuentas extends StatefulWidget {
     required this.movimientoCuentaRepositorio,
     required this.ingresoExtraRepositorio,
     this.categoriaIngresoRepositorio,
+    this.categoriaRepositorio,
+    this.cicloRepositorio,
   });
 
   @override
@@ -126,6 +137,8 @@ class _PantallaCuentasState extends State<PantallaCuentas> {
           movimientoCuentaRepositorio: widget.movimientoCuentaRepositorio,
           ingresoExtraRepositorio: widget.ingresoExtraRepositorio,
           categoriaIngresoRepositorio: widget.categoriaIngresoRepositorio,
+          categoriaRepositorio: widget.categoriaRepositorio,
+          cicloRepositorio: widget.cicloRepositorio,
         ),
       ),
     );

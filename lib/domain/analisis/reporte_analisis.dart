@@ -269,7 +269,10 @@ ReporteAnalisis calcularReporteAnalisis({
   final porDia = List<int>.filled(diaDelCiclo, 0);
   for (final m in paraRitmo) {
     final i = _diasEntre(ciclo.fechaInicio, _dia(m.fecha));
-    if (i >= 0 && i < diaDelCiclo) porDia[i] += m.monto.centavos;
+    // Una mensualidad del ciclo que aún no llega (compra a meses, spec
+    // §7.3.1) ya cuenta en "Llevas gastado": va en el día de hoy, para que
+    // la línea termine en esa misma cifra.
+    if (i >= 0) porDia[i < diaDelCiclo ? i : diaDelCiclo - 1] += m.monto.centavos;
   }
   var acumulado = 0;
   final acumuladoPorDia = [
@@ -283,9 +286,12 @@ ReporteAnalisis calcularReporteAnalisis({
     final terminado = hoyDia.isAfter(_dia(ciclo.fechaFin));
     // Un ciclo terminado se compara completo contra el anterior completo.
     final limite = terminado ? cicloAnterior.fechaFin : cicloAnterior.fechaInicio.add(Duration(days: diaDelCiclo - 1));
+    // Las mensualidades de compras a meses cuentan desde el primer día de
+    // su ciclo (en el actual ya están, aunque su fecha no llegue): en el
+    // anterior entran igual, o cada compra a meses saldría como "subió".
     final delAnterior = [
       for (final m in activos)
-        if (m.cicloId == cicloAnterior.id && !_dia(m.fecha).isAfter(_dia(limite))) m,
+        if (m.cicloId == cicloAnterior.id && (m.esAMeses || !_dia(m.fecha).isAfter(_dia(limite)))) m,
     ];
     if (delAnterior.isNotEmpty) {
       anteriorMismoDia = _suma([for (final m in delAnterior) if (esVariable(m)) m]);

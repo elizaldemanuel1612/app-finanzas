@@ -565,6 +565,9 @@ class _PantallaCapturaState extends State<PantallaCaptura> {
         descripcion: descripcion,
         origenCaptura: OrigenCaptura.manual,
         cuentaId: _cuentaId,
+        // Con fecha de antes de llevar la deuda de la tarjeta, ya iba
+        // dentro de lo que se debía: no vuelve a sumar (spec §7.3.1).
+        yaEnDeuda: compraAnteriorAlSaldo(_cuentas.where((c) => c.id == _cuentaId).firstOrNull, _fecha),
       );
       switch (compra) {
         case Falla(:final mensaje):

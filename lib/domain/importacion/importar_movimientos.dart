@@ -376,6 +376,7 @@ Movimiento _conMeses(Movimiento m, String texto, void Function(String) avisar) {
     mensualidad: leido.$1,
     meses: leido.$2,
     diferido: leido.$3 > 0 ? leido.$3 : null,
+    yaEnDeuda: mensualidadYaEnDeuda(texto),
   );
 }
 
