@@ -288,4 +288,236 @@ void main() {
       expect([for (final m in leidos) (m.mensualidad, m.meses, m.diferido)], [(1, 3, 3), (2, 3, 3), (3, 3, 3)]);
     });
   });
+
+  group('una compra que ya traías (2026-11-29)', () {
+    List<Movimiento> enCurso({
+      int pesos = 1000,
+      int meses = 12,
+      int pagadas = 4,
+      DateTime? proximoPago,
+      bool yaEnDeuda = false,
+      String id = 'compra-ya-0001',
+    }) =>
+        switch (crearCompraEnCurso(
+          compraId: id,
+          proximoPago: proximoPago ?? DateTime(2026, 12, 5),
+          calculadoraCiclo: _calculadora,
+          mensualidad: Dinero.pesos(pesos),
+          meses: meses,
+          pagadas: pagadas,
+          categoriaId: 'casa',
+          descripcion: 'Refri',
+          cuentaId: 'platino',
+          yaEnDeuda: yaEnDeuda,
+        )) {
+          Exito(:final valor) => valor,
+          Falla(:final mensaje) => throw StateError(mensaje),
+        };
+
+    test('crea solo las que faltan, desde el próximo pago, una por mes', () {
+      final lista = enCurso();
+      expect(lista, hasLength(8));
+      expect([for (final m in lista) m.mensualidad], [5, 6, 7, 8, 9, 10, 11, 12]);
+      expect(lista.every((m) => m.meses == 12 && m.compraId == 'compra-ya-0001' && m.cuentaId == 'platino'), isTrue);
+      expect(lista.every((m) => m.monto == const Dinero.pesos(1000) && !m.yaEnDeuda), isTrue);
+      expect(lista.first.fecha, DateTime(2026, 12, 5));
+      expect(lista.first.clientId, 'compra-ya-0001-m5');
+      expect(lista.last.fecha, DateTime(2027, 7, 5));
+      // Cada una en el ciclo de su fecha: nada cae en ciclos pasados.
+      expect(lista.first.cicloId, _calculadora.calcularPara(DateTime(2026, 12, 5)).id);
+      expect(lista[1].cicloId, _calculadora.calcularPara(DateTime(2027, 1, 5)).id);
+    });
+
+    test('lo ya pagado cuadra desde el primer día: van 4 de 12', () {
+      final compra = comprasAMesesDe(_tarjeta(), enCurso(), hoy: DateTime(2026, 11, 29)).single;
+      expect((compra.pagadas, compra.meses, compra.porEmpezar), (4, 12, false));
+      expect(compra.pagado, const Dinero.pesos(4000));
+      expect(compra.falta, const Dinero.pesos(8000));
+      expect(compra.total, const Dinero.pesos(12000));
+      expect(compra.proximoPago, DateTime(2026, 12, 5));
+      expect(compra.ultimoPago, DateTime(2027, 7, 5));
+      // Al pasar el próximo pago: van 5.
+      final despues = comprasAMesesDe(_tarjeta(), enCurso(), hoy: DateTime(2026, 12, 5)).single;
+      expect((despues.pagadas, despues.pagado, despues.falta),
+          (5, const Dinero.pesos(5000), const Dinero.pesos(7000)));
+    });
+
+    test('sin pagar ninguna todavía es una compra por empezar; también de un solo pago', () {
+      final compra = comprasAMesesDe(_tarjeta(), enCurso(pagadas: 0, meses: 6), hoy: DateTime(2026, 11, 29)).single;
+      expect((compra.porEmpezar, compra.pagado, compra.total), (true, const Dinero.cero(), const Dinero.pesos(6000)));
+      final unPago = comprasAMesesDe(_tarjeta(), enCurso(pagadas: 0, meses: 1), hoy: DateTime(2026, 11, 29)).single;
+      expect((unPago.unSoloPago, unPago.falta), (true, const Dinero.pesos(1000)));
+    });
+
+    test('no acepta plazos ni pagadas sin sentido', () {
+      Resultado<List<Movimiento>> crear({int meses = 12, int pagadas = 0, int pesos = 1000}) => crearCompraEnCurso(
+            compraId: 'compra-ya-0001',
+            proximoPago: DateTime(2026, 12, 5),
+            calculadoraCiclo: _calculadora,
+            mensualidad: Dinero.pesos(pesos),
+            meses: meses,
+            pagadas: pagadas,
+            categoriaId: 'casa',
+            descripcion: 'Refri',
+            cuentaId: 'platino',
+          );
+      expect(crear(meses: 0), isA<Falla<List<Movimiento>>>());
+      expect(crear(meses: 49), isA<Falla<List<Movimiento>>>());
+      expect(crear(pagadas: -1), isA<Falla<List<Movimiento>>>());
+      expect((crear(pagadas: 12) as Falla).mensaje, contains('no debes nada'));
+      expect((crear(meses: 1, pagadas: 1) as Falla).mensaje, contains('un solo pago'));
+      // El monto pasa por las reglas de cualquier gasto.
+      expect(crear(pesos: 0), isA<Falla<List<Movimiento>>>());
+    });
+
+    test('si no estaba contada, la deuda sube por lo que falta', () {
+      final tarjeta = _tarjeta();
+      expect(deudaDe(tarjeta, enCurso(), const []), const Dinero.pesos(8000));
+    });
+
+    test('si ya estaba contada en lo que debes, no vuelve a sumar', () {
+      final tarjeta = Cuenta(
+        id: 'platino',
+        nombre: 'Platino',
+        emoji: '💳',
+        tipo: TipoCuenta.credito,
+        llevaSaldo: true,
+        saldoInicial: const Dinero.pesos(-20000),
+        fechaSaldoInicial: DateTime(2026, 11, 20),
+        diaCorte: 5,
+        diaPago: 25,
+      );
+      final gastos = enCurso(yaEnDeuda: true);
+      expect(gastos.every((m) => m.yaEnDeuda), isTrue);
+      expect(deudaDe(tarjeta, gastos, const []), const Dinero.pesos(20000));
+      final compra = comprasAMesesDe(tarjeta, gastos, hoy: DateTime(2026, 11, 29)).single;
+      expect((compra.yaEnDeuda, compra.falta), (true, const Dinero.pesos(8000)));
+      expect(porPagarAMeses(tarjeta, gastos, hoy: DateTime(2026, 11, 29)), const Dinero.pesos(8000));
+      // El corte del 5 de noviembre no pide lo que vence después: de los
+      // 20,000, 8,000 son mensualidades por venir.
+      expect(pagoDeTarjeta(tarjeta, gastos, const [], hoy: DateTime(2026, 11, 29))!.monto, const Dinero.pesos(12000));
+      // Tras el corte del 5 de diciembre, su mensualidad ya entra al pago.
+      expect(pagoDeTarjeta(tarjeta, gastos, const [], hoy: DateTime(2026, 12, 6))!.monto, const Dinero.pesos(13000));
+    });
+
+    test('al empezar a llevar la deuda, las mensualidades por venir no cuentan doble', () {
+      final tarjeta = _tarjeta();
+      final desde = DateTime(2026, 11, 29, 10);
+      final gastos = [
+        ..._compra(), // 12 de 1,000 desde el 10 de noviembre: la primera ya pasó.
+        ...enCurso(yaEnDeuda: true, id: 'compra-ya-0002'),
+        _compra(id: 'compra-otra-0001', cuentaId: 'otra').last,
+        _compra(id: 'compra-anulada-0001').last.copyWith(estado: EstadoMovimiento.anulado),
+      ];
+      expect(mensualidadesQueSuman(tarjeta, gastos, desde: desde), const Dinero.pesos(11000));
+      // Escribió que debe 15,000 en total: el saldo inicial se guarda sin
+      // esas mensualidades y la deuda queda en lo que escribió.
+      final conSaldo = tarjeta.copyWith(saldoInicial: const Dinero.pesos(-(15000 - 11000)), fechaSaldoInicial: desde);
+      expect(deudaDe(conSaldo, gastos, const []), const Dinero.pesos(15000));
+    });
+
+    test('la columna Meses dice si ya estaba en la deuda y la importación lo recupera', () {
+      expect(textoDeMensualidad(5, 12, yaEnDeuda: true), '5 de 12, ya en la deuda');
+      expect(textoDeMensualidad(1, 3, diferido: 2, yaEnDeuda: true), '1 de 3, diferido 2, ya en la deuda');
+      expect(leerMensualidad('5 de 12, Ya en la deuda'), (5, 12, 0));
+      expect(leerMensualidad('1 de 3, diferido 2, ya en la deuda'), (1, 3, 2));
+      expect(mensualidadYaEnDeuda('5 de 12'), isFalse);
+      final csv = exportarMovimientosCsv(
+        movimientos: enCurso(meses: 6, pagadas: 4, yaEnDeuda: true),
+        categorias: [CategoriaVariable(id: 'casa', nombre: 'Casa', emoji: '🏠', activa: true, esNecesaria: false, presupuestoMensualCentavos: const Dinero.pesos(100))],
+        cuentas: [_tarjeta()],
+      );
+      final r = previsualizarImportacion(
+        contenidoCsv: csv,
+        calculadoraCiclo: _calculadora,
+        categoriasExistentes: const [],
+        cuentasExistentes: [_tarjeta()],
+      );
+      final leidos = (r as Exito<ResultadoImportacion>).valor.movimientos;
+      expect([for (final m in leidos) (m.mensualidad, m.meses, m.yaEnDeuda)], [(5, 6, true), (6, 6, true)]);
+      final json = Movimiento.fromJson(leidos.first.toJson());
+      expect(json, leidos.first);
+      expect(json.hashCode, leidos.first.hashCode);
+      expect(json == json.copyWith(yaEnDeuda: false), isFalse);
+    });
+  });
+
+  group('una compra de antes de llevar la deuda (2026-11-29)', () {
+    test('ya iba dentro de lo que se debía: ninguna de sus mensualidades vuelve a sumar', () {
+      final tarjeta = Cuenta(
+        id: 'platino',
+        nombre: 'Platino',
+        emoji: '💳',
+        tipo: TipoCuenta.credito,
+        llevaSaldo: true,
+        saldoInicial: const Dinero.pesos(-20000),
+        fechaSaldoInicial: DateTime(2026, 11, 20),
+      );
+      final ayer = DateTime(2026, 11, 19, 12);
+      expect(compraAnteriorAlSaldo(tarjeta, ayer), isTrue);
+      expect(compraAnteriorAlSaldo(tarjeta, DateTime(2026, 11, 21)), isFalse);
+      expect(compraAnteriorAlSaldo(tarjeta.copyWith(llevaSaldo: false), ayer), isFalse);
+      expect(compraAnteriorAlSaldo(tarjeta.copyWith(tipo: TipoCuenta.debito), ayer), isFalse);
+      expect(compraAnteriorAlSaldo(null, ayer), isFalse);
+      final compra = switch (crearCompraAMeses(
+        compraId: 'compra-ayer-0001',
+        fecha: ayer,
+        calculadoraCiclo: _calculadora,
+        total: const Dinero.pesos(12000),
+        meses: 12,
+        categoriaId: 'casa',
+        descripcion: 'Pantalla',
+        origenCaptura: OrigenCaptura.manual,
+        cuentaId: 'platino',
+        yaEnDeuda: compraAnteriorAlSaldo(tarjeta, ayer),
+      )) {
+        Exito(:final valor) => valor,
+        Falla(:final mensaje) => throw StateError(mensaje),
+      };
+      // Como un gasto de contado de ayer: la deuda es la que se escribió.
+      expect(deudaDe(tarjeta, compra, const []), const Dinero.pesos(20000));
+    });
+  });
+
+  group('la deuda en el tiempo (2026-11-29)', () {
+    test('una compra a meses se debe entera desde el día de la compra', () {
+      final tarjeta = _tarjeta();
+      final gastos = _compra(); // 12,000 a 12 meses el 10 de noviembre, 18:30.
+      expect(fechaDeCompra(gastos.first), DateTime(2026, 11, 10, 18, 30));
+      expect(fechaDeCompra(gastos[5]), DateTime(2026, 11, 10, 18, 30));
+      final hoy = DateTime(2026, 11, 29);
+      // El saldo de hoy y el de "hasta hoy" dicen lo mismo.
+      expect(deudaDe(tarjeta, gastos, const [], hasta: hoy), deudaDe(tarjeta, gastos, const []));
+      expect(deudaDe(tarjeta, gastos, const [], hasta: hoy), const Dinero.pesos(12000));
+      // Antes de la compra no se debía nada.
+      expect(deudaDe(tarjeta, gastos, const [], hasta: DateTime(2026, 11, 10, 12)), const Dinero.cero());
+    });
+
+    test('diferida: se debe desde la compra, no desde el primer pago', () {
+      final gastos = _compra(meses: 3, pesos: 3000, diferido: 3);
+      expect(fechaDeCompra(gastos.first), DateTime(2026, 11, 10, 18, 30));
+      expect(fechaDeCompra(gastos.last), DateTime(2026, 11, 10, 18, 30));
+      expect(deudaDe(_tarjeta(), gastos, const [], hasta: DateTime(2026, 11, 29)), const Dinero.pesos(3000));
+    });
+
+    test('un gasto de contado cuenta desde su fecha', () {
+      final contado = _compra().first.copyWith(clientId: 'gasto-contado-0001');
+      final suelto = Movimiento(
+        clientId: contado.clientId,
+        fecha: contado.fecha,
+        cicloId: contado.cicloId,
+        periodoNatural: contado.periodoNatural,
+        monto: contado.monto,
+        categoriaId: contado.categoriaId,
+        medio: contado.medio,
+        descripcion: contado.descripcion,
+        estado: contado.estado,
+        origenCaptura: contado.origenCaptura,
+        cuentaId: 'platino',
+      );
+      expect(fechaDeCompra(suelto), suelto.fecha);
+      expect(deudaDe(_tarjeta(), [suelto], const [], hasta: DateTime(2026, 11, 9)), const Dinero.cero());
+      expect(deudaDe(_tarjeta(), [suelto], const [], hasta: DateTime(2026, 11, 11)), const Dinero.pesos(1000));
+    });
+  });
 }

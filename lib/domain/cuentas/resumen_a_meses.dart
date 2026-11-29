@@ -89,8 +89,7 @@ final class ResumenAMeses {
   DateTime? get ultimoPago {
     DateTime? ultimo;
     for (final c in compras) {
-      final fin = fechaDeMensualidad(c.primerPago, c.meses);
-      if (ultimo == null || fin.isAfter(ultimo)) ultimo = fin;
+      if (ultimo == null || c.ultimoPago.isAfter(ultimo)) ultimo = c.ultimoPago;
     }
     return ultimo;
   }

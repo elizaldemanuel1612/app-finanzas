@@ -192,5 +192,57 @@ void main() {
       // 2,980 + 1 × (1 − 10/30) × 2,980.
       expect(p.pronosticoP50, const Dinero(496667));
     });
+
+    // 2026-11-29: la mensualidad de una compra a meses que cae más adelante
+    // en el ciclo es gasto seguro, no ritmo.
+    Movimiento mensualidad({int pesos = 1000}) => _mov(
+          fecha: DateTime(2026, 12, 5),
+          cicloId: '2026-11',
+          monto: Dinero.pesos(pesos),
+        ).copyWith(compraId: 'compra-tv-0001', mensualidad: 2, meses: 12);
+
+    test('una mensualidad por venir sube el cierre tal cual, sin extrapolarse', () {
+      final base = [
+        for (final mes in [8, 9, 10])
+          for (final dia in [13, 16, 20, 25])
+            _mov(fecha: DateTime(2026, mes, dia), cicloId: '2026-${mes.toString().padLeft(2, '0')}', monto: const Dinero.pesos(500)),
+        _mov(fecha: DateTime(2026, 11, 13), cicloId: '2026-11', monto: const Dinero.pesos(500)),
+      ];
+      final hoy = DateTime(2026, 11, 14, 17);
+      final sin = pronosticoDeCategoria(categoria: _variable(), todos: base, ciclo: actual, hoy: hoy);
+      final con = pronosticoDeCategoria(categoria: _variable(), todos: [...base, mensualidad()], ciclo: actual, hoy: hoy);
+      const mil = Dinero.pesos(1000);
+      expect(con.observado, sin.observado + mil);
+      expect(con.pronosticoP50, sin.pronosticoP50 + mil);
+      expect(con.pronosticoP10, sin.pronosticoP10 + mil);
+      expect(con.pronosticoP90, sin.pronosticoP90 + mil);
+      expect((con.tipo, con.confianza, con.avanceEfectivo), (sin.tipo, sin.confianza, sin.avanceEfectivo));
+      // El día de la mensualidad ya es un gasto como cualquiera.
+      final llegada = pronosticoDeCategoria(
+        categoria: _variable(),
+        todos: [...base, mensualidad()],
+        ciclo: actual,
+        hoy: DateTime(2026, 12, 5, 9),
+      );
+      expect(llegada.observado, const Dinero.pesos(1500));
+    });
+
+    test('sin historial el cierre sigue siendo el presupuesto, salvo que lo observado lo rebase', () {
+      final hoy = DateTime(2026, 11, 14, 17);
+      final gasto = _mov(fecha: DateTime(2026, 11, 13), cicloId: '2026-11', monto: const Dinero.pesos(500));
+      final cabe = pronosticoDeCategoria(categoria: _variable(), todos: [gasto, mensualidad()], ciclo: actual, hoy: hoy);
+      expect(cabe.observado, const Dinero.pesos(1500));
+      expect(cabe.pronosticoP50, const Dinero.pesos(6000));
+      final rebasa = pronosticoDeCategoria(
+        categoria: _variable(),
+        todos: [gasto, mensualidad(pesos: 9000)],
+        ciclo: actual,
+        hoy: hoy,
+      );
+      expect(rebasa.observado, const Dinero.pesos(9500));
+      expect(rebasa.pronosticoP50, const Dinero.pesos(9500));
+      expect(rebasa.pronosticoP10, const Dinero.pesos(9500));
+      expect(rebasa.pronosticoP90, const Dinero.pesos(9500));
+    });
   });
 }

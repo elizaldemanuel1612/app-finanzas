@@ -60,6 +60,37 @@ final class PronosticoCategoria {
     required this.nivelMadurez,
     required this.explicacion,
   });
+
+  /// Con [monto] que ya es seguro que se gasta en el ciclo pero aún no
+  /// llega (la mensualidad de una compra a meses con fecha por venir, spec
+  /// §7.3.1): cuenta en lo observado y sube el cierre tal cual, **sin
+  /// extrapolarse** como si fuera el ritmo de lo gastado hasta hoy. Sin
+  /// historial el cierre es el presupuesto (§7), así que solo sube si lo
+  /// observado lo rebasa.
+  PronosticoCategoria conPorVenir(Dinero monto) {
+    final nuevoObservado = observado + monto;
+    final sinHistorial = nivelMadurez == NivelMadurezMpc.sinHistorial;
+    Dinero subir(Dinero d) => sinHistorial ? (d > nuevoObservado ? d : nuevoObservado) : d + monto;
+    final p50 = subir(pronosticoP50);
+    final p90 = subir(pronosticoP90);
+    return PronosticoCategoria(
+      categoriaId: categoriaId,
+      cicloId: cicloId,
+      tipo: tipo,
+      observado: nuevoObservado,
+      base: base,
+      atipico: atipico,
+      comprometido: comprometido,
+      avanceEfectivo: avanceEfectivo,
+      pronosticoP50: p50,
+      pronosticoP10: subir(pronosticoP10),
+      pronosticoP90: p90 > p50 ? p90 : p50,
+      confianza: confianza,
+      senalSubcaptura: senalSubcaptura,
+      nivelMadurez: nivelMadurez,
+      explicacion: explicacion,
+    );
+  }
 }
 
 /// Un ciclo cerrado, reducido a lo que el MPC necesita de él: sus

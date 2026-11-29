@@ -375,9 +375,18 @@ class _PantallaInicioState extends State<PantallaInicio> {
       texto = categoria == null ? 'Listo, quedó registrado' : 'Listo, quedó en ${categoria.nombre}';
     }
     final meses = m.meses;
-    final aviso = m.esAMeses && meses != null
-        ? '$texto · $meses meses de ${enPesos(m.monto)}'
-        : texto;
+    final String aviso;
+    if (m.esAMeses && meses != null && (m.diferido ?? 0) > 0) {
+      // Compra hoy, paga después: aún no toca el presupuesto de este ciclo.
+      final cuando = mesEnPalabras(m.fecha, hoy: DateTime.now());
+      aviso = meses == 1
+          ? 'Listo, quedó registrado · pagas ${enPesos(m.monto)} en $cuando'
+          : 'Listo, quedó registrado · $meses meses de ${enPesos(m.monto)} desde $cuando';
+    } else if (m.esAMeses && meses != null) {
+      aviso = '$texto · $meses meses de ${enPesos(m.monto)}';
+    } else {
+      aviso = texto;
+    }
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
@@ -511,6 +520,8 @@ class _PantallaInicioState extends State<PantallaInicio> {
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => PantallaDetalleCuenta(
+          categoriaRepositorio: widget.categoriaRepositorio,
+          cicloRepositorio: widget.cicloRepositorio,
           categoriaIngresoRepositorio: widget.almacenLocal.categoriasIngreso,
           cuenta: cuenta,
           perfil: _perfil,
@@ -576,6 +587,7 @@ class _PantallaInicioState extends State<PantallaInicio> {
           ingresoExtraRepositorio: widget.ingresoExtraRepositorio,
           objetivoRepositorio: widget.almacenLocal.objetivos,
           categoriaRepositorio: widget.categoriaRepositorio,
+          cicloRepositorio: widget.cicloRepositorio,
           nombre: _nombre,
           alAbrirAjustes: _irAAjustes,
         ),

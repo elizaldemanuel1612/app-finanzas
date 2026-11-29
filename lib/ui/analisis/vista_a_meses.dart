@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../../core/money.dart';
+import '../../data/repositorios/categoria_repositorio.dart';
+import '../../data/repositorios/ciclo_repositorio.dart';
 import '../../data/repositorios/cuenta_repositorio.dart';
 import '../../data/repositorios/movimiento_repositorio.dart';
 import '../../domain/cuentas/compra_a_meses.dart';
 import '../../domain/cuentas/resumen_a_meses.dart';
 import '../../domain/modelos/cuenta.dart';
+import '../../domain/modelos/perfil.dart';
 import '../comun/chip_estado.dart';
 import '../comun/esqueleto.dart';
 import '../comun/formato_dinero.dart';
@@ -13,6 +16,8 @@ import '../comun/formato_fecha.dart';
 import '../comun/renglon_app.dart';
 import '../comun/tarjeta_app.dart';
 import '../comun/tema.dart';
+import '../cuentas/hoja_compra_a_meses.dart';
+import '../cuentas/pantalla_compra_en_curso.dart';
 import 'graficas_analisis.dart';
 import 'vista_periodo.dart';
 
@@ -27,6 +32,14 @@ class VistaAMeses extends StatefulWidget {
   /// El ingreso del ciclo, para decir qué parte se va a meses.
   final Dinero ingreso;
 
+  /// Para agregar una compra a meses que ya se traía (2026-11-29); sin
+  /// ellos, no se ofrece.
+  final Perfil? perfil;
+  final CategoriaRepositorio? categoriaRepositorio;
+
+  /// Para no eliminar mensualidades de ciclos ya cerrados sin reabrirlos.
+  final CicloRepositorio? cicloRepositorio;
+
   /// Para probar con una fecha fija.
   final DateTime? hoy;
 
@@ -35,6 +48,9 @@ class VistaAMeses extends StatefulWidget {
     required this.cuentaRepositorio,
     required this.movimientoRepositorio,
     required this.ingreso,
+    this.perfil,
+    this.categoriaRepositorio,
+    this.cicloRepositorio,
     this.hoy,
   });
 
@@ -99,6 +115,51 @@ class _VistaAMesesState extends State<VistaAMeses> {
 
   String _mes(DateTime f) => mesEnPalabras(f, hoy: _hoy);
 
+  /// Las tarjetas de crédito activas: a ellas se les agrega una compra que
+  /// ya se traía.
+  List<Cuenta> get _tarjetas =>
+      [for (final c in _cuentas.values) if (c.activa && c.tipo == TipoCuenta.credito) c];
+
+  bool get _puedeAgregar => widget.perfil != null && widget.categoriaRepositorio != null && _tarjetas.isNotEmpty;
+
+  Future<void> _agregar() async {
+    final guardada = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PantallaCompraEnCurso(
+          perfil: widget.perfil!,
+          categoriaRepositorio: widget.categoriaRepositorio!,
+          movimientoRepositorio: widget.movimientoRepositorio,
+          tarjetas: _tarjetas,
+          tarjetaInicial: _filtro.length == 1 && _tarjetas.any((c) => c.id == _filtro.first) ? _filtro.first : null,
+          hoy: widget.hoy,
+        ),
+      ),
+    );
+    if (guardada == true) await _cargar();
+  }
+
+  Future<void> _verCompra(CompraAMeses compra) async {
+    final eliminada = await mostrarHojaCompraAMeses(
+      context,
+      compra: compra,
+      nombreCuenta: _cuentas[compra.cuentaId]?.nombre ?? 'la tarjeta',
+      movimientoRepositorio: widget.movimientoRepositorio,
+      llevaSaldo: _cuentas[compra.cuentaId]?.llevaSaldo ?? false,
+      cicloRepositorio: widget.cicloRepositorio,
+      hoy: _hoy,
+    );
+    if (!eliminada) return;
+    // Si era la única de la tarjeta filtrada, el filtro ya no aplica.
+    _filtro = {};
+    await _cargar();
+  }
+
+  Widget get _botonAgregar => OutlinedButton.icon(
+        onPressed: _agregar,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Agregar una compra que ya traías'),
+      );
+
   @override
   Widget build(BuildContext context) {
     final r = _resumen;
@@ -124,9 +185,15 @@ class _VistaAMesesState extends State<VistaAMeses> {
                   '(Registrar → Meses), aquí verás cuánto debes, cuánto pagas al mes y cómo va cada compra.',
                   style: textos.cuerpo,
                 ),
+                if (_puedeAgregar) ...[
+                  const SizedBox(height: 10),
+                  Text('¿Ya vas pagando compras a meses? Agrégalas con lo que dice tu estado de cuenta.',
+                      style: textos.cuerpo),
+                ],
               ],
             ),
           ),
+          if (_puedeAgregar) ...[const SizedBox(height: 12), _botonAgregar],
         ],
       );
     }
@@ -283,6 +350,7 @@ class _VistaAMesesState extends State<VistaAMeses> {
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: TarjetaApp.lista(renglones: [for (final c in r.compras) _renglon(c, p)]),
         ),
+        if (_puedeAgregar) Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: _botonAgregar),
       ],
     );
   }
@@ -303,6 +371,7 @@ class _VistaAMesesState extends State<VistaAMeses> {
       subtitulo: '$detalle$cuenta',
       monto: c.falta.formateado(),
       etiquetaSemantica: '${c.descripcion}: te faltan ${enPesos(c.falta)} de ${enPesos(c.total)}. $detalle',
+      onTap: () => _verCompra(c),
       abajo: BarraProporcion(
         valor: c.meses == 0 ? 0 : (c.pagadas / c.meses).clamp(0.0, 1.0),
         color: p.graf1,

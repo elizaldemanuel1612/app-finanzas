@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../core/result.dart';
 import '../../data/repositorios/categoria_repositorio.dart';
 import '../../data/repositorios/ciclo_repositorio.dart';
+import '../../data/repositorios/anular_gasto.dart';
 import '../../data/repositorios/movimiento_repositorio.dart';
 import '../../domain/modelos/categoria.dart';
 import '../../domain/modelos/estado_movimiento.dart';
@@ -79,8 +80,15 @@ class _PantallaReasignarMovimientosState extends State<PantallaReasignarMovimien
   Future<void> _guardar() async {
     setState(() => _guardando = true);
     var huboCambio = false;
+    // Una compra a meses va entera a una sola categoría (spec §7.3.1): la
+    // que se haya elegido en cualquiera de sus mensualidades.
+    final destinoDeCompra = <String, Categoria>{};
     for (final m in _movimientos!) {
-      final destino = _seleccionManual[m.id] ?? _destinoGlobal;
+      final elegida = _seleccionManual[m.id];
+      if (m.esAMeses && elegida != null) destinoDeCompra.putIfAbsent(m.compraId!, () => elegida);
+    }
+    for (final m in _movimientos!) {
+      final destino = (m.esAMeses ? destinoDeCompra[m.compraId] : _seleccionManual[m.id]) ?? _destinoGlobal;
       if (destino == null) continue;
       final resultado = reasignarMovimiento(movimiento: m, destino: destino);
       switch (resultado) {
@@ -100,9 +108,10 @@ class _PantallaReasignarMovimientosState extends State<PantallaReasignarMovimien
   /// reabrirlo antes de tocarlo — es la misma guardia que ya usa
   /// `pantalla_gastos.dart` para el mismo gesto.
   Future<bool> _eliminarMovimiento(Movimiento m) async {
-    final puedeModificar = await asegurarCicloAbierto(
+    final puedeModificar = await asegurarCiclosAbiertosDe(
       context,
-      cicloId: m.cicloId,
+      m,
+      movimientoRepositorio: widget.movimientoRepositorio,
       cicloRepositorio: widget.cicloRepositorio,
     );
     if (!puedeModificar || !mounted) return false;
@@ -111,7 +120,10 @@ class _PantallaReasignarMovimientosState extends State<PantallaReasignarMovimien
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('¿Eliminar este movimiento?'),
-        content: Text('${m.descripcion} · ${m.monto.formateado()}'),
+        content: Text(m.esAMeses
+            ? '${m.descripcion} · ${m.monto.formateado()}. Es una compra a meses: se eliminan sus '
+                '${m.meses} mensualidades.'
+            : '${m.descripcion} · ${m.monto.formateado()}'),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -127,10 +139,16 @@ class _PantallaReasignarMovimientosState extends State<PantallaReasignarMovimien
     if (mounted) await avisarGestoPrimeraVez(context, GestoApp.eliminarGasto);
     if (confirmado != true) return false;
 
-    await widget.movimientoRepositorio.anular(m.id!);
+    // No se quita una sola mensualidad: se va toda la compra.
+    await anularGasto(widget.movimientoRepositorio, m);
     if (!mounted) return false;
     setState(() {
-      _movimientos!.removeWhere((mv) => mv.id == m.id);
+      final idsDeCompra = [
+        for (final mv in _movimientos!)
+          if (m.esAMeses && mv.compraId == m.compraId) mv.id,
+      ];
+      _movimientos!.removeWhere((mv) => mv.id == m.id || (m.esAMeses && mv.compraId == m.compraId));
+      idsDeCompra.forEach(_seleccionManual.remove);
       _seleccionManual.remove(m.id);
       _huboAnulacion = true;
     });

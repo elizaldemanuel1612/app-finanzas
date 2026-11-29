@@ -56,6 +56,10 @@ String clientIdDeMensualidad(String compraId, int numero) => '$compraId-m$numero
 /// Las [meses] mensualidades de una compra de [total], listas para guardar.
 /// Cada una pasa por `crearMovimiento` (reglas #1, #2, #5, #18).
 ///
+/// [yaEnDeuda]: la compra es de antes de que la tarjeta empezara a llevar
+/// lo que se debe, así que ya iba dentro de ese saldo (ver
+/// [compraAnteriorAlSaldo]).
+///
 /// Con [diferido] (> 0) la primera llega [diferido] meses después de
 /// [fecha], y cada mensualidad cuenta en el ciclo en que se paga. Diferida,
 /// puede ser de un solo pago ([meses] = 1): "paga en 3 meses".
@@ -70,6 +74,7 @@ Resultado<List<Movimiento>> crearCompraAMeses({
   required OrigenCaptura origenCaptura,
   required String? cuentaId,
   int diferido = 0,
+  bool yaEnDeuda = false,
 }) {
   if (diferido < 0 || diferido > maxDiferido) return Falla('El primer pago se puede diferir hasta $maxDiferido meses.');
   final minimo = diferido > 0 ? 1 : 2;
@@ -98,11 +103,96 @@ Resultado<List<Movimiento>> crearCompraAMeses({
           mensualidad: n,
           meses: meses,
           diferido: diferido > 0 ? diferido : null,
+          yaEnDeuda: yaEnDeuda,
         ));
     }
   }
   return Exito(lista);
 }
+
+/// Una compra a meses **que ya se traía** (spec §7.3.1, 2026-11-29): quien
+/// empieza a usar la app ya va a medio pagar. Se registra con lo que dice
+/// el estado de cuenta —la [mensualidad], el plazo ([meses]) y cuántas van
+/// [pagadas]— y se crean **solo las que faltan**, numeradas de
+/// [pagadas] + 1 a [meses], la primera en [proximoPago] y una por mes
+/// después. Así nada cae en ciclos pasados.
+///
+/// Con [yaEnDeuda], lo que falta ya estaba dentro de lo que se debía en la
+/// tarjeta y no vuelve a sumar (ver `Movimiento.yaEnDeuda`).
+Resultado<List<Movimiento>> crearCompraEnCurso({
+  required String compraId,
+  required DateTime proximoPago,
+  required CalculadoraCiclo calculadoraCiclo,
+  required Dinero mensualidad,
+  required int meses,
+  required int pagadas,
+  required String categoriaId,
+  required String descripcion,
+  required String? cuentaId,
+  bool yaEnDeuda = false,
+}) {
+  if (meses < 1 || meses > maxMeses) return Falla('El plazo va de 1 a $maxMeses meses.');
+  if (pagadas < 0 || pagadas >= meses) {
+    return Falla(meses == 1
+        ? 'Si es un solo pago, todavía no llevas ninguno.'
+        : 'Las que llevas pagadas van de 0 a ${meses - 1}: si ya pagaste las $meses, no debes nada de esta compra.');
+  }
+  final lista = <Movimiento>[];
+  for (var n = pagadas + 1; n <= meses; n++) {
+    final creado = crearMovimiento(
+      clientId: clientIdDeMensualidad(compraId, n),
+      fecha: fechaDeMensualidad(proximoPago, n - pagadas),
+      calculadoraCiclo: calculadoraCiclo,
+      monto: mensualidad,
+      categoriaId: categoriaId,
+      medio: MedioPago.tarjeta,
+      descripcion: descripcion,
+      origenCaptura: OrigenCaptura.manual,
+    );
+    switch (creado) {
+      case Falla(:final mensaje):
+        return Falla(mensaje);
+      case Exito(:final valor):
+        lista.add(valor.copyWith(
+          cuentaId: cuentaId,
+          compraId: compraId,
+          mensualidad: n,
+          meses: meses,
+          yaEnDeuda: yaEnDeuda,
+        ));
+    }
+  }
+  return Exito(lista);
+}
+
+/// ¿Una compra hecha en [fecha] con [cuenta] ya iba dentro de lo que se
+/// debía? Sí, si la tarjeta lleva lo que se debe desde después: "los gastos
+/// de antes no se suman", y sus mensualidades por venir tampoco.
+bool compraAnteriorAlSaldo(Cuenta? cuenta, DateTime fecha) =>
+    cuenta != null &&
+    cuenta.tipo == TipoCuenta.credito &&
+    cuenta.llevaSaldo &&
+    fecha.isBefore(cuenta.fechaSaldoInicial);
+
+/// Cuándo se hizo la compra de [g]: su fecha o, si es una mensualidad, la
+/// de su compra (la de la mensualidad menos los meses que lleva y los que
+/// se difirió). Desde ese día se debe entera.
+DateTime fechaDeCompra(Movimiento g) =>
+    g.esAMeses ? fechaDeMensualidad(g.fecha, 2 - (g.mensualidad ?? 1) - (g.diferido ?? 0)) : g.fecha;
+
+/// Las mensualidades de [cuenta] que **suman** a lo que se debe si la
+/// deuda se empieza a llevar en [desde]: las activas con fecha de [desde]
+/// en adelante que no estaban ya contadas. Lo que se escribe como deuda las
+/// incluye, así que el saldo inicial se guarda sin ellas.
+Dinero mensualidadesQueSuman(Cuenta cuenta, List<Movimiento> gastos, {required DateTime desde}) => Dinero.suma([
+      for (final g in gastos)
+        if (g.esAMeses &&
+            !g.yaEnDeuda &&
+            g.estado == EstadoMovimiento.activo &&
+            cuentaDe(g) == cuenta.id &&
+            !g.fecha.isBefore(desde))
+          g.monto,
+    ]);
 
 /// Las mensualidades de [compraId], en orden.
 List<Movimiento> mensualidadesDe(String compraId, List<Movimiento> movimientos) =>
@@ -131,10 +221,12 @@ final class CompraAMeses {
   final Dinero mensualidad;
   final int meses;
 
-  /// Las que ya pasaron (su fecha es hoy o antes).
+  /// Las que ya pasaron (su fecha es hoy o antes), contando las de antes
+  /// de registrarla si la compra ya se traía.
   final int pagadas;
 
-  /// Lo de las que ya pasaron.
+  /// Lo de las que ya pasaron. De una compra que ya se traía, las de antes
+  /// de registrarla cuentan por el monto de la mensualidad.
   final Dinero pagado;
 
   /// Lo que falta: las mensualidades futuras.
@@ -143,8 +235,15 @@ final class CompraAMeses {
   /// La siguiente mensualidad por pagar; `null` si ya no hay.
   final DateTime? proximoPago;
 
-  /// La primera mensualidad.
+  /// La primera mensualidad registrada: el primer pago o, si la compra ya
+  /// se traía, el primero que faltaba al registrarla.
   final DateTime primerPago;
+
+  /// La última mensualidad: cuándo se termina de pagar.
+  final DateTime ultimoPago;
+
+  /// Ya estaba contada en lo que se debía de la tarjeta al registrarla.
+  final bool yaEnDeuda;
 
   /// Meses que se difirió el primer pago (0 si no).
   final int diferido;
@@ -161,7 +260,9 @@ final class CompraAMeses {
     required this.falta,
     required this.proximoPago,
     required this.primerPago,
+    required this.ultimoPago,
     this.diferido = 0,
+    this.yaEnDeuda = false,
   });
 
   bool get terminada => pagadas >= meses;
@@ -196,19 +297,25 @@ List<CompraAMeses> comprasAMesesVigentes(List<Movimiento> gastos, {required Date
     if (futuras.isEmpty) continue;
     final pasadas = [for (final m in lista) if (m.fecha.isBefore(finDeHoy)) m];
     final meses = lista.first.meses ?? lista.length;
+    // Las de antes de registrarla (una compra que ya se traía empieza en
+    // la mensualidad pagadas + 1): ya pagadas, por el monto de siempre.
+    final previas = (lista.first.mensualidad ?? 1) - 1;
+    final deAntes = Dinero(lista.last.monto.centavos * previas);
     compras.add(CompraAMeses(
       compraId: id,
       descripcion: lista.first.descripcion,
       cuentaId: cuentaDe(lista.first),
-      total: Dinero.suma(lista.map((m) => m.monto)),
+      total: Dinero.suma(lista.map((m) => m.monto)) + deAntes,
       mensualidad: lista.last.monto,
       meses: meses,
       pagadas: meses - futuras.length,
-      pagado: Dinero.suma(pasadas.map((m) => m.monto)),
+      pagado: Dinero.suma(pasadas.map((m) => m.monto)) + deAntes,
       falta: Dinero.suma(futuras.map((m) => m.monto)),
       proximoPago: futuras.first.fecha,
       primerPago: lista.first.fecha,
+      ultimoPago: lista.last.fecha,
       diferido: lista.first.diferido ?? 0,
+      yaEnDeuda: lista.first.yaEnDeuda,
     ));
   }
   compras.sort((a, b) => b.primerPago.compareTo(a.primerPago));

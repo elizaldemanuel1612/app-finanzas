@@ -143,8 +143,29 @@ void main() {
       const Dinero.pesos(100),
       const Dinero.pesos(100),
       const Dinero.pesos(150),
-      const Dinero.pesos(150),
+      // Lo del día 25 (una mensualidad que aún no llega) ya cuenta en lo
+      // gastado del ciclo: la línea termina en esa misma cifra.
+      const Dinero.pesos(220),
     ]);
+    expect(r.acumuladoVariablesPorDia.last, r.gastadoVariables);
+  });
+
+  test('contra el ciclo pasado: la mensualidad de una compra a meses cuenta en los dos', () {
+    Movimiento mensualidad(DateTime fecha, String ciclo, int n) =>
+        _mov(fecha, 1000, 'salidas', ciclo: ciclo).copyWith(compraId: 'compra-tv-0001', mensualidad: n, meses: 12);
+    final r = _reporte([
+      mensualidad(DateTime(2026, 9, 28), '2026-09', 1),
+      _mov(DateTime(2026, 9, 2), 300, 'super', ciclo: '2026-09'),
+      _mov(DateTime(2026, 9, 20), 999, 'super', ciclo: '2026-09'),
+      mensualidad(DateTime(2026, 10, 28), '2026-10', 2),
+      _mov(DateTime(2026, 10, 2), 300, 'super'),
+    ], hoy: DateTime(2026, 10, 4), anterior: _sep);
+    // A los 4 días: la mensualidad del 28 está en los dos ciclos, así que
+    // no sale como que subió; el gasto del día 20 del anterior no entra.
+    final salidas = r.contraAnterior.firstWhere((c) => c.categoria.id == 'salidas');
+    expect((salidas.actual, salidas.anterior), (const Dinero.pesos(1000), const Dinero.pesos(1000)));
+    expect(r.variablesAnteriorMismoDia, const Dinero.pesos(1300));
+    expect(r.gastadoVariables, const Dinero.pesos(1300));
   });
 
   test('contra el ciclo pasado: mismos días transcurridos', () {

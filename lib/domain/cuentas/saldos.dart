@@ -5,6 +5,7 @@ import '../modelos/cuenta.dart';
 import '../modelos/estado_movimiento.dart';
 import '../modelos/movimiento.dart';
 import '../modelos/movimiento_cuenta.dart';
+import 'compra_a_meses.dart';
 
 /// Saldo de [cuenta] (spec-app-finanzas-v2.md §7.3.1): se calcula siempre,
 /// nunca se guarda, así editar o anular un gasto lo corrige solo. Cuenta lo
@@ -13,6 +14,12 @@ import '../modelos/movimiento_cuenta.dart';
 ///
 /// Con [hasta], el saldo como estaba ese momento (lo de después no cuenta);
 /// `null` si la cuenta aún no llevaba saldo entonces.
+///
+/// Compras a meses (2026-11-29): se deben enteras desde el día de la
+/// compra, así que con [hasta] una mensualidad cuenta desde entonces
+/// (`fechaDeCompra`), no desde su fecha: el saldo de hoy y el de "hasta
+/// hoy" son el mismo. Las que ya estaban contadas en lo que se debía
+/// (`Movimiento.yaEnDeuda`) no vuelven a restar.
 Dinero? saldoDe(
   Cuenta cuenta,
   List<Movimiento> gastos,
@@ -30,9 +37,10 @@ Dinero? saldoDe(
     }
   }
   for (final g in gastos) {
-    if (cuentaDe(g) == cuenta.id && g.estado == EstadoMovimiento.activo && cuenta_(g.fecha)) {
-      centavos -= g.monto.centavos;
-    }
+    if (cuentaDe(g) != cuenta.id || g.estado != EstadoMovimiento.activo || g.yaEnDeuda) continue;
+    if (g.fecha.isBefore(cuenta.fechaSaldoInicial)) continue;
+    if (hasta != null && fechaDeCompra(g).isAfter(hasta)) continue;
+    centavos -= g.monto.centavos;
   }
   return Dinero(centavos);
 }
