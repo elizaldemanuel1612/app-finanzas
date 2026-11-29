@@ -419,7 +419,7 @@ const _temaCuentasYTarjetas = TemaGuia(
     Parrafo(
       'Si ya vas pagando compras a meses de antes de usar la app, en la tarjeta '
       '(o en Análisis → A meses) toca **Agregar una compra que ya traías** y copia '
-      'de tu estado de cuenta la mensualidad, el plazo y cuántas llevas pagadas: '
+      'de tu estado de cuenta la mensualidad, el plazo y en cuál vas ("3 de 6" es la 3, aunque aún no la pagues): '
       'solo se registran las que te faltan. Si la tarjeta lleva lo que debes, te '
       'pregunta si ese saldo ya contaba la compra, para no sumarla dos veces. '
       'Toca cualquier compra a meses para ver su detalle o eliminarla.',
