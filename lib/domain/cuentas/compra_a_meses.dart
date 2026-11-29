@@ -112,8 +112,9 @@ Resultado<List<Movimiento>> crearCompraAMeses({
 
 /// Una compra a meses **que ya se traía** (spec §7.3.1, 2026-11-29): quien
 /// empieza a usar la app ya va a medio pagar. Se registra con lo que dice
-/// el estado de cuenta —la [mensualidad], el plazo ([meses]) y cuántas van
-/// [pagadas]— y se crean **solo las que faltan**, numeradas de
+/// el estado de cuenta —la [mensualidad], el plazo ([meses]) y en cuál va
+/// ([pagadas]: la del último estado de cuenta, ya cobrada aunque aún no se
+/// pague)— y se crean **solo las que faltan**, numeradas de
 /// [pagadas] + 1 a [meses], la primera en [proximoPago] y una por mes
 /// después. Así nada cae en ciclos pasados.
 ///
@@ -134,8 +135,8 @@ Resultado<List<Movimiento>> crearCompraEnCurso({
   if (meses < 1 || meses > maxMeses) return Falla('El plazo va de 1 a $maxMeses meses.');
   if (pagadas < 0 || pagadas >= meses) {
     return Falla(meses == 1
-        ? 'Si es un solo pago, todavía no llevas ninguno.'
-        : 'Las que llevas pagadas van de 0 a ${meses - 1}: si ya pagaste las $meses, no debes nada de esta compra.');
+        ? 'Si es un solo pago y todavía no te lo cobran, deja vacío en cuál vas.'
+        : 'En cuál vas va de 0 a ${meses - 1}: si ya te cobraron las $meses, no debes nada de esta compra.');
   }
   final lista = <Movimiento>[];
   for (var n = pagadas + 1; n <= meses; n++) {

@@ -89,7 +89,7 @@ Future<void> _llenar(WidgetTester tester, {String mensualidad = '1000', String m
   await tester.enterText(find.widgetWithText(TextField, '¿Qué compraste?'), 'Refri');
   await tester.enterText(find.widgetWithText(TextField, 'Mensualidad'), mensualidad);
   await tester.enterText(find.widgetWithText(TextField, '¿A cuántos meses?'), meses);
-  await tester.enterText(find.widgetWithText(TextField, '¿Cuántas llevas pagadas?'), pagadas);
+  await tester.enterText(find.widgetWithText(TextField, '¿En cuál vas?'), pagadas);
   await tester.pumpAndSettle();
 }
 
@@ -158,7 +158,7 @@ void main() {
     expect(find.textContaining('no debes nada de esta compra'), findsOneWidget);
     expect(gastos.items, isEmpty);
 
-    await tester.enterText(find.widgetWithText(TextField, '¿Cuántas llevas pagadas?'), '10');
+    await tester.enterText(find.widgetWithText(TextField, '¿En cuál vas?'), '10');
     await tester.tap(find.text('Agregar compra'));
     await tester.pumpAndSettle();
     expect(gastos.items, hasLength(2));

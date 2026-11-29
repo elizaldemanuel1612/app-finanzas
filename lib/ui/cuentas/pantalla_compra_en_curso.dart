@@ -158,7 +158,7 @@ class _PantallaCompraEnCursoState extends State<PantallaCompraEnCurso> {
     final tarjeta = _tarjeta;
     if (monto == null) return falla('Escribe cuánto pagas cada mes de esta compra.');
     if (meses == null) return falla('Escribe a cuántos meses es, por ejemplo 12.');
-    if (pagadas == null) return falla('Escribe con número cuántas llevas pagadas, o déjalo vacío si ninguna.');
+    if (pagadas == null) return falla('Escribe con número en cuál mensualidad vas, o déjalo vacío si aún no empiezas.');
     if (categoriaId == null) return falla('Elige la categoría a la que va cada mensualidad.');
     if (tarjeta.llevaSaldo && _yaContada == null) {
       return falla('Dinos si lo que debes en ${tarjeta.nombre} ya cuenta esta compra.');
@@ -266,13 +266,17 @@ class _PantallaCompraEnCursoState extends State<PantallaCompraEnCurso> {
                       controller: _pagadas,
                       keyboardType: TextInputType.number,
                       onChanged: (_) => setState(() {}),
-                      decoration: const InputDecoration(labelText: '¿Cuántas llevas pagadas?', hintText: '4'),
+                      decoration: const InputDecoration(labelText: '¿En cuál vas?', hintText: '4'),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 6),
-              Text('Si tu estado de cuenta dice "4 de 12", son 12 meses y llevas 4.', style: textos.etiqueta),
+              Text(
+                'La que viene en tu último estado de cuenta, aunque aún no la pagues: si dice "4 de 12", '
+                'son 12 meses y vas en la 4. Vacío si todavía no te cobran ninguna.',
+                style: textos.etiqueta,
+              ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 onPressed: _elegirFecha,
