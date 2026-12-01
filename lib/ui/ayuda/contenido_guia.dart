@@ -322,6 +322,12 @@ const _temaTusDatos = TemaGuia(
   resumen: 'Exportar, importar y qué pasa si eliminas tu cuenta.',
   bloques: [
     Parrafo(
+      '**Guardar respaldo en un archivo** te da un archivo con todo: gastos, categorías, '
+      'cuentas, compras a meses, ingresos, objetivos y ciclos. Guárdalo donde quieras. '
+      'Con **Restaurar desde un archivo** —o con "Tengo un respaldo en un archivo" al '
+      'entrar en un teléfono nuevo— tus datos quedan exactamente como en ese respaldo.',
+    ),
+    Parrafo(
       '**Exportar mis gastos** genera un CSV con todo tu historial —incluido '
       'lo anulado, el emoji y presupuesto de cada categoría, y los datos de cada cuenta—, '
       'listo para compartir, guardar aparte o volver a importar. '

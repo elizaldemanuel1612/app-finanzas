@@ -76,12 +76,18 @@ class PantallaOnboarding extends StatefulWidget {
   final MovimientoRepositorio movimientoRepositorio;
   final VoidCallback alTerminar;
 
+  /// "Tengo un respaldo" en la bienvenida (spec §7.4, 2026-12-01): quien
+  /// llega a un teléfono nuevo con su archivo no tiene que configurar nada.
+  /// `null` lo oculta.
+  final VoidCallback? alRestaurarArchivo;
+
   const PantallaOnboarding({
     super.key,
     required this.perfilRepositorio,
     required this.categoriaRepositorio,
     required this.movimientoRepositorio,
     required this.alTerminar,
+    this.alRestaurarArchivo,
   });
 
   @override
@@ -348,6 +354,14 @@ class _PantallaOnboardingState extends State<PantallaOnboarding> {
                 ],
               ),
             ),
+            if (_paso == 0 && widget.alRestaurarArchivo != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: TextButton(
+                  onPressed: widget.alRestaurarArchivo,
+                  child: const Text('Tengo un respaldo en un archivo'),
+                ),
+              ),
           ],
         ),
       ),
