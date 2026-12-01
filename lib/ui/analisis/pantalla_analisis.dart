@@ -12,7 +12,7 @@ import '../../data/repositorios/ingreso_extra_repositorio.dart';
 import '../../data/repositorios/movimiento_cuenta_repositorio.dart';
 import '../../data/repositorios/movimiento_repositorio.dart';
 import '../../domain/analisis/ciclo_comparable.dart';
-import '../../domain/analisis/gastos_recurrentes.dart';
+import '../../domain/analisis/lo_que_se_repite.dart';
 import '../../domain/analisis/corte_pareto.dart';
 import '../../domain/analisis/presupuestos_del_cierre.dart';
 import '../../domain/analisis/recomendaciones.dart';
@@ -134,8 +134,11 @@ class _Datos {
   /// La salida de cada categoría que se pasó: la misma de Inicio y Categoría.
   final List<Cobertura> coberturas;
 
-  /// Lo que se repite en todo el historial, con el emoji de su categoría.
-  final List<({GastoRecurrente gasto, String emoji})> recurrentes;
+  /// Los fijos del plan y lo que se repite fuera de ellos (spec §5.7).
+  final LoQueSeRepite seRepite;
+
+  /// El emoji de cada categoría, para los renglones de [seRepite].
+  final Map<String, String> emojis;
 
   const _Datos(
     this.reporte,
@@ -148,7 +151,8 @@ class _Datos {
     this.ciclos,
     this.apartadoEstimado,
     this.coberturas,
-    this.recurrentes,
+    this.seRepite,
+    this.emojis,
   );
 
 }
@@ -288,10 +292,13 @@ class _PantallaAnalisisState extends State<PantallaAnalisis> {
             proyeccionVariables: reporte.proyeccionVariables,
           ),
           calcularCoberturas(reporte.variables),
-          [
-            for (final g in detectarRecurrentes(movimientos, hoy: DateTime.now()))
-              (gasto: g, emoji: todas.where((c) => c.id == g.categoriaId).firstOrNull?.emoji ?? '🔁'),
-          ],
+          calcularLoQueSeRepite(
+            categorias: todas,
+            movimientos: movimientos,
+            calculadora: calculadora,
+            hoy: DateTime.now(),
+          ),
+          {for (final c in todas) c.id: c.emoji},
         ));
   }
 
@@ -647,26 +654,50 @@ class _PantallaAnalisisState extends State<PantallaAnalisis> {
           ),
           _DondeMasGastas(reporte: r),
         ],
-        // Suscripciones y pagos periódicos de todo el historial (spec §5.7).
-        if (datos.recurrentes.isNotEmpty) ...[
+        // Los fijos del plan y lo que se repite fuera de ellos (spec §5.7).
+        if (!datos.seRepite.estaVacio) ...[
           _Conclusion(
             etiqueta: 'Lo que se repite',
-            titulo: 'Suma ${enPesos(totalAlAnio([for (final x in datos.recurrentes) x.gasto]))} al año',
+            titulo: 'Suma ${enPesos(datos.seRepite.alAnio)} al año',
           ),
-          TarjetaApp.lista(renglones: [
-            for (final (:gasto, :emoji) in datos.recurrentes)
-              RenglonApp(
-                emoji: emoji,
-                titulo: gasto.nombre,
-                subtitulo: '${gasto.frecuencia.etiqueta} · próximo ${fechaCorta(gasto.proximo)}',
-                monto: enPesos(gasto.monto),
-                abajo: Text('${enPesos(gasto.alAnio)} al año', style: Theme.of(context).textTheme.etiqueta),
+          if (datos.seRepite.fijos.isNotEmpty)
+            TarjetaApp.lista(renglones: [
+              for (final p in datos.seRepite.fijos) _renglonQueSeRepite(context, p, datos.emojis),
+            ]),
+          if (datos.seRepite.otros.isNotEmpty) ...[
+            if (datos.seRepite.fijos.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
+                child: Text('Otros pagos que se repiten', style: Theme.of(context).textTheme.etiqueta),
               ),
-          ]),
+            TarjetaApp.lista(renglones: [
+              for (final p in datos.seRepite.otros) _renglonQueSeRepite(context, p, datos.emojis),
+            ]),
+          ],
         ],
         _Conclusion(etiqueta: 'Cómo pagas', titulo: pago),
         _TarjetaYEfectivo(reporte: r),
       ],
+    );
+  }
+
+  /// "Cada mes · próximo 12 dic", "… · tocaba el 27 nov" si ya pasó sin
+  /// registrarse, y lo que falta si un fijo se pagó en partes.
+  Widget _renglonQueSeRepite(BuildContext context, PagoQueSeRepite p, Map<String, String> emojis) {
+    final hoy = DateTime.now();
+    final esHoy = p.proximo.year == hoy.year && p.proximo.month == hoy.month && p.proximo.day == hoy.day;
+    final cuando = p.vencido
+        ? 'tocaba el ${fechaCorta(p.proximo)}'
+        : esHoy
+            ? 'toca hoy'
+            : 'próximo ${fechaCorta(p.proximo)}';
+    final falta = p.falta;
+    return RenglonApp(
+      emoji: emojis[p.categoriaId] ?? '🔁',
+      titulo: p.nombre,
+      subtitulo: '${p.frecuencia} · ${falta != null ? 'faltan ${enPesos(falta)} · ' : ''}$cuando',
+      monto: enPesos(p.monto),
+      abajo: Text('${enPesos(p.alAnio)} al año', style: Theme.of(context).textTheme.etiqueta),
     );
   }
 
