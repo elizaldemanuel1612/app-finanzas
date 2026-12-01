@@ -308,9 +308,11 @@ const _temaCiclos = TemaGuia(
       'ya registrabas entonces, contra las mismas fechas del año anterior.',
     ),
     Parrafo(
-      'Y en Análisis → Detalle, **Lo que se repite** junta lo que pagas cada '
-      'semana, quincena, mes o año con la misma descripción —Netflix, el '
-      'gimnasio, la colegiatura—, cuándo toca el próximo y cuánto suma al año.',
+      'Y en Análisis → Detalle, **Lo que se repite** muestra primero todos tus '
+      'fijos —la renta, el gimnasio, el celular—, con cuándo toca cada uno, '
+      'cuánto te falta si lo pagaste en partes y cuánto suma al año. Debajo van '
+      'otros pagos que la app nota que se repiten con la misma descripción, como '
+      'un Netflix que registras en Salidas.',
     ),
   ],
 );
