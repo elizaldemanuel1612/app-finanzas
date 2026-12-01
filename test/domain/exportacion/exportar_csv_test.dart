@@ -47,7 +47,8 @@ void main() {
     expect(
       primeraLinea,
       'Fecha,Monto,Categoría,Emoji,Presupuesto,Tipo,Día de cobro,Necesaria,Activa,'
-      'Descripción,Medio de pago,Cuenta,Estado,Cómo se registró,ID,Meses',
+      'Descripción,Medio de pago,Cuenta,Estado,Cómo se registró,ID,Meses,'
+      'Tipo de cuenta,Saldo inicial,Saldo desde,Límite de crédito,Día de corte,Día de pago,Cuenta activa',
     );
   });
 
@@ -113,7 +114,7 @@ void main() {
       ],
       categorias: [_super],
     );
-    expect(csv.split('\n')[1], '2026-07-16,10.00,Súper/Comida,🛒,6000.00,Variable,,Sí,Sí,Compra,Tarjeta,,Pendiente,Ticket,a,');
+    expect(csv.split('\n')[1], '2026-07-16,10.00,Súper/Comida,🛒,6000.00,Variable,,Sí,Sí,Compra,Tarjeta,,Pendiente,Ticket,a,,,,,,,,');
   });
 
   test('una fija lleva monto y día; una categoría sin gastos, su propio renglón', () {
@@ -127,7 +128,7 @@ void main() {
       diaDelCiclo: 5,
     );
     final csv = exportarMovimientosCsv(movimientos: const [], categorias: const [fija]);
-    expect(csv.split('\n')[1], ',,Renta,🏠,12000.00,Fija,5,Sí,No,,,,,,,');
+    expect(csv.split('\n')[1], ',,Renta,🏠,12000.00,Fija,5,Sí,No,,,,,,,,,,,,,,');
   });
 
   test('la hora se conserva si la tiene', () {

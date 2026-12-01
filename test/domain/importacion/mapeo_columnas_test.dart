@@ -57,11 +57,34 @@ void main() {
     final mapeo = detectarColumnas([
       'Fecha', 'Monto', 'Categoría', 'Emoji', 'Presupuesto', 'Tipo', 'Día de cobro',
       'Necesaria', 'Activa', 'Descripción', 'Medio de pago', 'Cuenta', 'Estado', 'Cómo se registró', 'ID', 'Meses',
+      'Tipo de cuenta', 'Saldo inicial', 'Saldo desde', 'Límite de crédito', 'Día de corte', 'Día de pago',
+      'Cuenta activa',
     ]);
-    expect(
-      [for (final c in CampoImportado.values) mapeo[c]],
-      [0, 1, 3, 4, 5, 6, 7, 8, 2, 9, 10, 11, 12, 13, 15, 14],
-    );
+    expect(mapeo.indicePorCampo, {
+      CampoImportado.fecha: 0,
+      CampoImportado.monto: 1,
+      CampoImportado.categoria: 2,
+      CampoImportado.emoji: 3,
+      CampoImportado.presupuesto: 4,
+      CampoImportado.tipo: 5,
+      CampoImportado.diaDeCobro: 6,
+      CampoImportado.necesaria: 7,
+      CampoImportado.activa: 8,
+      CampoImportado.descripcion: 9,
+      CampoImportado.medio: 10,
+      CampoImportado.cuenta: 11,
+      CampoImportado.estado: 12,
+      CampoImportado.origen: 13,
+      CampoImportado.id: 14,
+      CampoImportado.meses: 15,
+      CampoImportado.tipoCuenta: 16,
+      CampoImportado.saldoInicial: 17,
+      CampoImportado.saldoDesde: 18,
+      CampoImportado.limite: 19,
+      CampoImportado.diaDeCorte: 20,
+      CampoImportado.diaDePago: 21,
+      CampoImportado.cuentaActiva: 22,
+    });
   });
 
   test('"id" solo cuenta como encabezado completo', () {

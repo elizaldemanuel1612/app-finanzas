@@ -7,6 +7,7 @@ import '../clasificacion/cascada_clasificacion.dart';
 import '../clasificacion/historial_comercios.dart';
 import '../clasificacion/normalizacion_texto.dart';
 import '../clasificacion/regla_aprendida.dart';
+import '../cuentas/compra_a_meses.dart';
 import '../exportacion/exportar_csv.dart';
 import '../migracion/movimiento_migrado.dart';
 import '../modelos/categoria.dart';
@@ -60,6 +61,10 @@ final class ResultadoImportacion {
   /// Cuentas nombradas en el archivo que no existían (spec §7.3.1). Las
   /// cuentas nunca se eliminan al importar.
   final List<Cuenta> cuentasPorCrear;
+
+  /// Cuentas que ya existían y cuyos datos (tipo, saldo, corte…) cambian
+  /// con lo que dice el archivo (2026-12-01).
+  final List<Cuenta> cuentasPorActualizar;
   final List<RenglonConProblema> renglonesConProblema;
   final List<RenglonConProblema> avisos;
   final Map<String, Dinero> totalesPorCiclo;
@@ -79,6 +84,7 @@ final class ResultadoImportacion {
     this.categoriasFinales = const [],
     this.movimientosPorEliminar = 0,
     this.cuentasPorCrear = const [],
+    this.cuentasPorActualizar = const [],
     required this.renglonesConProblema,
     this.avisos = const [],
     required this.totalesPorCiclo,
@@ -124,6 +130,18 @@ final class ResultadoImportacion {
 /// categoría. El plan (presupuesto, tipo…) vacío conserva el de la categoría
 /// existente del mismo nombre, que además conserva su id.
 ///
+/// **Cuentas (2026-12-01):** las columnas Tipo de cuenta, Saldo inicial,
+/// Saldo desde, Límite de crédito, Día de corte, Día de pago y Cuenta
+/// activa describen la cuenta del renglón, todas opcionales; un renglón con
+/// solo la cuenta la declara sin gasto. Una cuenta que ya existe toma lo
+/// que el archivo diga y conserva lo demás. Un saldo sin fecha cuenta
+/// desde [hoy].
+///
+/// **Compras a meses sin ID (2026-12-01):** Meses "3 de 6" en un renglón
+/// que no viene de exportar es una compra que ya se traía: el renglón es
+/// la mensualidad 3 (su fecha y su monto) y se crean también las que
+/// faltan, una por mes.
+///
 /// Cada movimiento se construye con [crearMovimientoMigrado]. Su
 /// `clientId` es la columna ID si viene (lo que escribe la exportación:
 /// reimportar en la misma cuenta no duplica) o, si no, una huella estable
@@ -140,6 +158,7 @@ Resultado<ResultadoImportacion> previsualizarImportacion({
   Map<String, String> historialComercios = const {},
   List<Movimiento> movimientosExistentes = const [],
   List<Cuenta> cuentasExistentes = const [],
+  DateTime? hoy,
 }) {
   final filas = leerCsv(contenidoCsv, separador: detectarSeparador(contenidoCsv));
   // Las instrucciones de la plantilla pueden seguir en el archivo. El número
@@ -167,6 +186,7 @@ Resultado<ResultadoImportacion> previsualizarImportacion({
   final planes = <String, _PlanCategoria>{};
   final cuentaPorNombre = {for (final c in cuentasExistentes) normalizarTexto(c.nombre): c};
   final cuentasNuevas = <Cuenta>[];
+  final cuentasCambiadas = <Cuenta>[];
   final idsVistos = <String>{};
   final movimientos = <Movimiento>[];
   final problemas = <RenglonConProblema>[];
@@ -202,6 +222,38 @@ Resultado<ResultadoImportacion> previsualizarImportacion({
     ).categoriaId;
   }
 
+  // Las cuentas primero: un gasto necesita saber cómo quedó su cuenta
+  // (una compra a meses de antes de su saldo ya iba en lo que se debía).
+  final planesDeCuenta = <String, _PlanCuenta>{};
+  for (final (numero: numeroDeRenglon, celdas: renglon) in utiles.skip(1)) {
+    String campo(CampoImportado c) => _campo(renglon, mapeo[c]);
+    final nombre = campo(CampoImportado.cuenta);
+    if (nombre.isEmpty) continue;
+    final plan = planesDeCuenta.putIfAbsent(
+      normalizarTexto(nombre),
+      () => _PlanCuenta(nombre: nombre, renglon: numeroDeRenglon, textoMedio: campo(CampoImportado.medio)),
+    );
+    plan.primeraFecha ??= _parsearFecha(campo(CampoImportado.fecha));
+    _leerPlanDeCuenta(
+      plan,
+      campo,
+      (motivo) => avisos.add(RenglonConProblema(numeroDeRenglon: numeroDeRenglon, motivo: motivo)),
+    );
+  }
+  for (final e in planesDeCuenta.entries) {
+    final plan = e.value;
+    void avisar(String motivo) => avisos.add(RenglonConProblema(numeroDeRenglon: plan.renglon, motivo: motivo));
+    final existente = cuentaPorNombre[e.key];
+    final cuenta = _construirCuenta(plan, existente, hoy, avisar);
+    cuentaPorNombre[e.key] = cuenta;
+    if (existente == null) {
+      cuentasNuevas.add(cuenta);
+      avisar('La cuenta "${plan.nombre}" no existía: se creará como ${cuenta.tipo.etiqueta.toLowerCase()}.');
+    } else if (jsonEncode(existente.toJson()) != jsonEncode(cuenta.toJson())) {
+      cuentasCambiadas.add(cuenta);
+    }
+  }
+
   for (final (numero: numeroDeRenglon, celdas: renglon) in utiles.skip(1)) {
     if (renglon.every((celda) => celda.trim().isEmpty)) continue;
     String campo(CampoImportado c) => _campo(renglon, mapeo[c]);
@@ -222,6 +274,12 @@ Resultado<ResultadoImportacion> previsualizarImportacion({
         campo(CampoImportado.monto).isEmpty &&
         categoriaDelRenglon.nombre.isNotEmpty) {
       declararCategoria(categoriaDelRenglon.nombre, categoriaDelRenglon.emoji);
+      continue;
+    }
+    // Un renglón solo de cuenta: ya se leyó arriba.
+    if (campo(CampoImportado.fecha).isEmpty &&
+        campo(CampoImportado.monto).isEmpty &&
+        campo(CampoImportado.cuenta).isNotEmpty) {
       continue;
     }
 
@@ -258,18 +316,9 @@ Resultado<ResultadoImportacion> previsualizarImportacion({
     final textoMedio = campo(CampoImportado.medio);
     var medio = _leerMedio(textoMedio);
     final nombreCuenta = campo(CampoImportado.cuenta);
-    Cuenta? cuenta;
-    if (nombreCuenta.isNotEmpty) {
-      cuenta = cuentaPorNombre[normalizarTexto(nombreCuenta)];
-      if (cuenta == null) {
-        cuenta = _cuentaNueva(nombreCuenta, textoMedio, medio, fecha);
-        cuentaPorNombre[normalizarTexto(nombreCuenta)] = cuenta;
-        cuentasNuevas.add(cuenta);
-        avisar('La cuenta "$nombreCuenta" no existía: se creará como ${cuenta.tipo.etiqueta.toLowerCase()}.');
-      }
-      // La cuenta manda sobre el medio: una de débito siempre es tarjeta.
-      medio = cuenta.tipo.medio;
-    }
+    final cuenta = nombreCuenta.isEmpty ? null : cuentaPorNombre[normalizarTexto(nombreCuenta)];
+    // La cuenta manda sobre el medio: una de débito siempre es tarjeta.
+    if (cuenta != null) medio = cuenta.tipo.medio;
     if (medio == null) avisar('Medio de pago "$textoMedio" no reconocido; se usó Tarjeta.');
 
     final textoEstado = campo(CampoImportado.estado);
@@ -283,45 +332,71 @@ Resultado<ResultadoImportacion> previsualizarImportacion({
     }
     if (clientId.isEmpty) clientId = 'IMP-$huella-$numeroDeRenglon';
 
-    final resultado = crearMovimientoMigrado(
-      idOrigen: clientId,
-      fecha: fecha,
-      calculadoraCiclo: calculadoraCiclo,
-      monto: monto,
-      categoriaId: categoriaId,
-      medio: medio ?? MedioPago.tarjeta,
-      descripcion: descripcion.isEmpty ? nombreCategoria : descripcion,
-      estado: estado ?? EstadoMovimiento.activo,
-      origenCaptura: _leerOrigen(campo(CampoImportado.origen)),
-    );
     final textoOrigen = campo(CampoImportado.origen);
+    final textoMeses = campo(CampoImportado.meses);
+    final plazo = textoMeses.isEmpty ? null : leerMensualidad(textoMeses);
+    final deExportacion = RegExp(r'^(.+)-m(\d+)$').firstMatch(clientId);
+    // Meses sin el ID que escribe la exportación: una compra que ya se
+    // traía. Este renglón es su mensualidad N y faltan las siguientes.
+    final enCurso = plazo != null && (deExportacion == null || int.parse(deExportacion.group(2)!) != plazo.$1);
+    final numeros = enCurso && !idsVistos.contains('$clientId-m${plazo.$1}')
+        ? [for (var n = plazo.$1; n <= plazo.$2; n++) n]
+        : [null];
+    final yaEnDeuda = enCurso &&
+        (mensualidadYaEnDeuda(textoMeses) ||
+            compraAnteriorAlSaldo(cuenta, fechaDeMensualidad(fecha, 2 - plazo.$1 - plazo.$3)));
 
-    switch (resultado) {
-      case Falla(:final mensaje):
-        problemas.add(RenglonConProblema(numeroDeRenglon: numeroDeRenglon, motivo: mensaje));
-      case Exito(valor: final sinCuenta):
-        final conCuenta = cuenta == null ? sinCuenta : sinCuenta.copyWith(cuentaId: cuenta.id);
-        final leido = _conMeses(conCuenta, campo(CampoImportado.meses), avisar);
-        final previo = existentesPorClientId[leido.clientId];
-        final valor = previo == null
-            ? leido
-            : previo.copyWith(
-                fecha: leido.fecha,
-                periodoNatural: leido.periodoNatural,
-                monto: leido.monto,
-                categoriaId: leido.categoriaId,
-                medio: leido.medio,
-                descripcion: leido.descripcion,
-                estado: leido.estado,
-                origenCaptura: textoOrigen.isEmpty ? previo.origenCaptura : leido.origenCaptura,
-                cuentaId: cuenta?.id,
-              );
-        movimientos.add(valor);
-        if (separado.nombre.isEmpty) adivinada != null ? adivinadas++ : sinCategoria++;
-        if (valor.estado == EstadoMovimiento.activo) {
-          totalesPorCiclo[valor.cicloId] =
-              (totalesPorCiclo[valor.cicloId] ?? const Dinero.cero()) + valor.monto;
-        }
+    for (final n in numeros) {
+      final resultado = crearMovimientoMigrado(
+        idOrigen: n == null ? clientId : clientIdDeMensualidad(clientId, n),
+        fecha: n == null ? fecha : fechaDeMensualidad(fecha, n - plazo!.$1 + 1),
+        calculadoraCiclo: calculadoraCiclo,
+        monto: monto,
+        categoriaId: categoriaId,
+        medio: medio ?? MedioPago.tarjeta,
+        descripcion: descripcion.isEmpty ? nombreCategoria : descripcion,
+        estado: estado ?? EstadoMovimiento.activo,
+        origenCaptura: _leerOrigen(textoOrigen),
+      );
+
+      switch (resultado) {
+        case Falla(:final mensaje):
+          problemas.add(RenglonConProblema(numeroDeRenglon: numeroDeRenglon, motivo: mensaje));
+        case Exito(valor: final sinCuenta):
+          final conCuenta = cuenta == null ? sinCuenta : sinCuenta.copyWith(cuentaId: cuenta.id);
+          final leido = n == null
+              ? _conMeses(conCuenta, textoMeses, avisar)
+              : conCuenta.copyWith(
+                  compraId: clientId,
+                  mensualidad: n,
+                  meses: plazo!.$2,
+                  diferido: plazo.$3 > 0 ? plazo.$3 : null,
+                  yaEnDeuda: yaEnDeuda,
+                );
+          idsVistos.add(leido.clientId);
+          final previo = existentesPorClientId[leido.clientId];
+          final valor = previo == null
+              ? leido
+              : previo.copyWith(
+                  fecha: leido.fecha,
+                  periodoNatural: leido.periodoNatural,
+                  monto: leido.monto,
+                  categoriaId: leido.categoriaId,
+                  medio: leido.medio,
+                  descripcion: leido.descripcion,
+                  estado: leido.estado,
+                  origenCaptura: textoOrigen.isEmpty ? previo.origenCaptura : leido.origenCaptura,
+                  cuentaId: cuenta?.id,
+                );
+          movimientos.add(valor);
+          if (n == null || n == plazo!.$1) {
+            if (separado.nombre.isEmpty) adivinada != null ? adivinadas++ : sinCategoria++;
+          }
+          if (valor.estado == EstadoMovimiento.activo) {
+            totalesPorCiclo[valor.cicloId] =
+                (totalesPorCiclo[valor.cicloId] ?? const Dinero.cero()) + valor.monto;
+          }
+      }
     }
   }
 
@@ -350,6 +425,7 @@ Resultado<ResultadoImportacion> previsualizarImportacion({
     ],
     categoriasFinales: finales,
     cuentasPorCrear: cuentasNuevas,
+    cuentasPorActualizar: cuentasCambiadas,
     movimientosPorEliminar:
         movimientosExistentes.where((m) => !clientIdsDelArchivo.contains(m.clientId)).length,
     renglonesConProblema: problemas,
@@ -360,15 +436,15 @@ Resultado<ResultadoImportacion> previsualizarImportacion({
   ));
 }
 
-/// La columna Meses ("2 de 12", spec §7.3.1): con un ID de mensualidad
-/// (`{compraId}-m2`) se vuelve a ligar a su compra. Sin ID que lo diga, el
-/// gasto entra de contado, con aviso.
+/// La columna Meses ("2 de 12", spec §7.3.1) de un renglón que viene de
+/// exportar: su ID de mensualidad (`{compraId}-m2`) lo vuelve a ligar a su
+/// compra. Si el texto no se entiende, el gasto entra de contado, con aviso.
 Movimiento _conMeses(Movimiento m, String texto, void Function(String) avisar) {
   if (texto.isEmpty) return m;
   final leido = leerMensualidad(texto);
   final id = RegExp(r'^(.+)-m(\d+)$').firstMatch(m.clientId);
   if (leido == null || id == null || int.parse(id.group(2)!) != leido.$1) {
-    avisar('Meses "$texto" no se pudo ligar a una compra a meses; se importó de contado.');
+    avisar('Meses "$texto" no se entendió (usa "3 de 6"); se importó de contado.');
     return m;
   }
   return m.copyWith(
@@ -380,25 +456,153 @@ Movimiento _conMeses(Movimiento m, String texto, void Function(String) avisar) {
   );
 }
 
-/// Una cuenta que el archivo nombra y no existía. El tipo sale del medio de
-/// pago o del nombre ("BBVA débito"): débito si alguno lo dice, efectivo,
-/// si no crédito. Una de débito empieza sin saldo hasta que el usuario lo
-/// defina: ponerle $0 restaría todo el historial importado.
-Cuenta _cuentaNueva(String nombre, String textoMedio, MedioPago? medio, DateTime fecha) {
-  final texto = normalizarTexto('$textoMedio $nombre');
-  final tipo = medio == MedioPago.efectivo
-      ? TipoCuenta.efectivo
-      : (texto.contains('debito') || texto.contains('tdd'))
-          ? TipoCuenta.debito
-          : TipoCuenta.credito;
+/// Lo que el archivo dice de una cuenta; `null` es "no lo dijo". Gana lo
+/// primero que se lea.
+final class _PlanCuenta {
+  final String nombre;
+  final int renglon;
+
+  /// El medio de pago del primer renglón que la nombra: ayuda a adivinar
+  /// el tipo si el archivo no lo dice.
+  final String textoMedio;
+  DateTime? primeraFecha;
+  TipoCuenta? tipo;
+
+  /// Como se escribió: en crédito, lo que se debía.
+  Dinero? saldo;
+  DateTime? desde;
+  Dinero? limite;
+  int? diaCorte;
+  int? diaPago;
+  bool? activa;
+
+  _PlanCuenta({required this.nombre, required this.renglon, required this.textoMedio});
+}
+
+void _leerPlanDeCuenta(
+  _PlanCuenta plan,
+  String Function(CampoImportado) campo,
+  void Function(String) avisar,
+) {
+  final textoTipo = normalizarTexto(campo(CampoImportado.tipoCuenta));
+  if (textoTipo.isNotEmpty) {
+    final tipo = textoTipo.contains('efectivo')
+        ? TipoCuenta.efectivo
+        : textoTipo.contains('debito')
+            ? TipoCuenta.debito
+            : textoTipo.contains('credito')
+                ? TipoCuenta.credito
+                : (textoTipo.contains('ahorro') || textoTipo.contains('inversion'))
+                    ? TipoCuenta.ahorro
+                    : null;
+    if (tipo == null) avisar('Tipo de cuenta "$textoTipo" no reconocido; se ignoró.');
+    plan.tipo ??= tipo;
+  }
+
+  final textoSaldo = campo(CampoImportado.saldoInicial);
+  if (textoSaldo.isNotEmpty) {
+    final negativo = textoSaldo.startsWith('-');
+    final monto = _parsearMonto(negativo ? textoSaldo.substring(1) : textoSaldo);
+    if (monto == null) {
+      avisar('Saldo inicial "$textoSaldo" no reconocido; se ignoró.');
+    } else {
+      plan.saldo ??= negativo ? -monto : monto;
+    }
+  }
+
+  final textoDesde = campo(CampoImportado.saldoDesde);
+  if (textoDesde.isNotEmpty) {
+    final desde = _parsearFecha(textoDesde);
+    if (desde == null) avisar('Saldo desde "$textoDesde" no es una fecha; se ignoró.');
+    plan.desde ??= desde;
+  }
+
+  final textoLimite = campo(CampoImportado.limite);
+  if (textoLimite.isNotEmpty) {
+    final limite = _parsearMonto(textoLimite);
+    if (limite == null || !limite.esPositivo) {
+      avisar('Límite de crédito "$textoLimite" no reconocido; se ignoró.');
+    } else {
+      plan.limite ??= limite;
+    }
+  }
+
+  int? dia(CampoImportado c, String etiqueta) {
+    final texto = campo(c);
+    if (texto.isEmpty) return null;
+    final d = int.tryParse(texto);
+    if (d != null && d >= 1 && d <= 31) return d;
+    avisar('$etiqueta "$texto" no reconocido; se ignoró.');
+    return null;
+  }
+
+  plan.diaCorte ??= dia(CampoImportado.diaDeCorte, 'Día de corte');
+  plan.diaPago ??= dia(CampoImportado.diaDePago, 'Día de pago');
+
+  final textoActiva = normalizarTexto(campo(CampoImportado.cuentaActiva));
+  if (textoActiva == 'si' || textoActiva == 'true') {
+    plan.activa ??= true;
+  } else if (textoActiva == 'no' || textoActiva == 'false') {
+    plan.activa ??= false;
+  } else if (textoActiva.isNotEmpty) {
+    avisar('Cuenta activa "$textoActiva" no es Sí ni No; se ignoró.');
+  }
+}
+
+/// Combina lo que dice el archivo con la cuenta [existente] del mismo
+/// nombre, o arma una nueva. Sin tipo en el archivo, sale del medio de pago
+/// o del nombre ("BBVA débito"): débito si alguno lo dice, efectivo, si no
+/// crédito. Sin saldo en el archivo, una cuenta nueva empieza sin llevarlo:
+/// ponerle $0 restaría todo el historial importado.
+Cuenta _construirCuenta(_PlanCuenta plan, Cuenta? existente, DateTime? hoy, void Function(String) avisar) {
+  final texto = normalizarTexto('${plan.textoMedio} ${plan.nombre}');
+  final tipo = plan.tipo ??
+      existente?.tipo ??
+      (_leerMedio(plan.textoMedio) == MedioPago.efectivo
+          ? TipoCuenta.efectivo
+          : (texto.contains('debito') || texto.contains('tdd'))
+              ? TipoCuenta.debito
+              : TipoCuenta.credito);
+  final credito = tipo == TipoCuenta.credito;
+  if (!credito && (plan.limite != null || plan.diaCorte != null || plan.diaPago != null)) {
+    avisar('Límite, corte y pago solo aplican a tarjetas de crédito; en "${plan.nombre}" se ignoraron.');
+  }
+  // En crédito se escribe lo que se debe; se guarda con el signo al revés.
+  final saldo = plan.saldo == null ? null : (credito ? -plan.saldo! : plan.saldo!);
+  if (plan.desde != null && saldo == null && !(existente?.llevaSaldo ?? false)) {
+    avisar('"${plan.nombre}" trae Saldo desde pero no Saldo inicial; se ignoró.');
+  }
+
+  if (existente != null) {
+    final cambiaSaldo = saldo != null && (saldo != existente.saldoInicial || !existente.llevaSaldo);
+    return existente.copyWith(
+      tipo: tipo,
+      llevaSaldo: saldo != null ? true : null,
+      saldoInicial: saldo,
+      fechaSaldoInicial: plan.desde ?? (cambiaSaldo ? hoy : null),
+      activa: plan.activa,
+      limite: plan.limite == null ? null : () => plan.limite,
+      diaCorte: plan.diaCorte == null ? null : () => plan.diaCorte,
+      diaPago: plan.diaPago == null ? null : () => plan.diaPago,
+    );
+  }
   return Cuenta(
-    id: 'imp-cta-${_slug(normalizarTexto(nombre))}',
-    nombre: nombre,
-    emoji: tipo == TipoCuenta.efectivo ? '💵' : '💳',
+    id: 'imp-cta-${_slug(normalizarTexto(plan.nombre))}',
+    nombre: plan.nombre,
+    emoji: switch (tipo) {
+      TipoCuenta.efectivo => '💵',
+      TipoCuenta.ahorro => '🏦',
+      _ => '💳',
+    },
     tipo: tipo,
-    llevaSaldo: false,
-    saldoInicial: const Dinero.cero(),
-    fechaSaldoInicial: fecha,
+    llevaSaldo: saldo != null,
+    saldoInicial: saldo ?? const Dinero.cero(),
+    fechaSaldoInicial:
+        (saldo != null ? plan.desde ?? hoy : null) ?? plan.primeraFecha ?? hoy ?? DateTime(2000),
+    activa: plan.activa ?? true,
+    limite: credito ? plan.limite : null,
+    diaCorte: credito ? plan.diaCorte : null,
+    diaPago: credito ? plan.diaPago : null,
   );
 }
 

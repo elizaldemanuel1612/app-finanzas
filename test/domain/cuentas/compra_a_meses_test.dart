@@ -200,7 +200,7 @@ void main() {
       );
       final gastos = _compra(meses: 3, pesos: 900);
       final csv = exportarMovimientosCsv(movimientos: gastos, categorias: const [casa], cuentas: [_tarjeta()]);
-      expect(csv.split('\n')[1], endsWith(',compra-tv-0001-m1,1 de 3'));
+      expect(csv.split('\n')[1], contains(',compra-tv-0001-m1,1 de 3,'));
       final r = previsualizarImportacion(
         contenidoCsv: csv,
         calculadoraCiclo: _calculadora,
@@ -215,7 +215,7 @@ void main() {
       ]);
     });
 
-    test('lee "2 de 12" y "2/12"; sin ID de mensualidad entra de contado con aviso', () {
+    test('lee "2 de 12" y "2/12"; sin ID de mensualidad es una compra que ya se traía', () {
       expect(leerMensualidad('2 de 12'), (2, 12, 0));
       expect(leerMensualidad(' 3/6 '), (3, 6, 0));
       for (final malo in ['13 de 12', '0 de 3', '1 de 1', '1 de 60', 'dos de doce', '1 de 1, diferido 13']) {
@@ -227,8 +227,15 @@ void main() {
           '2026-11-10,100.00,Casa,,basura\n';
       final r = previsualizarImportacion(contenidoCsv: csv, calculadoraCiclo: _calculadora, categoriasExistentes: const []);
       final valor = (r as Exito<ResultadoImportacion>).valor;
-      expect(valor.movimientos.every((m) => !m.esAMeses), isTrue);
-      expect(valor.avisos.where((a) => a.motivo.contains('de contado')), hasLength(3));
+      // El primero crea sus 3 mensualidades y el segundo (su ID dice m2 y
+      // el texto 1) las suyas; solo "basura" entra de contado, con aviso.
+      expect([for (final m in valor.movimientos) m.clientId], [
+        'gasto-suelto-01-m1', 'gasto-suelto-01-m2', 'gasto-suelto-01-m3', //
+        'compra-x-0001-m2-m1', 'compra-x-0001-m2-m2', 'compra-x-0001-m2-m3',
+        valor.movimientos.last.clientId,
+      ]);
+      expect(valor.movimientos.last.esAMeses, isFalse);
+      expect(valor.avisos.where((a) => a.motivo.contains('de contado')), hasLength(1));
     });
   });
 
