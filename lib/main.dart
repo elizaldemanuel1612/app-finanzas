@@ -25,6 +25,7 @@ import 'plataforma/otra_pestana.dart';
 import 'plataforma/sesion_siri.dart';
 import 'siri.dart';
 import 'domain/seguridad/politica_bloqueo.dart';
+import 'ui/ajustes/restaurar_respaldo.dart';
 import 'ui/seguridad/pantalla_crear_pin.dart';
 import 'ui/seguridad/pantalla_desbloqueo.dart';
 import 'ui/comun/apariencia.dart';
@@ -483,6 +484,12 @@ class _ContenidoAppState extends State<_ContenidoApp> with WidgetsBindingObserve
             alTerminar: () => setState(() {
               _perfil = _almacenLocal.perfil.obtener();
             }),
+            alRestaurarArchivo: () async {
+              if (await restaurarDesdeArchivo(context, almacen: _almacenLocal, nube: _nube, dispositivoVacio: true) &&
+                  mounted) {
+                setState(() => _perfil = _almacenLocal.perfil.obtener());
+              }
+            },
           );
         }
         return PantallaInicio(

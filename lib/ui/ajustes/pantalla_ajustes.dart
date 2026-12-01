@@ -11,6 +11,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../data/seguridad/candado.dart';
 import '../../data/firebase/servicio_auth.dart';
 import '../../data/repositorios/local/almacen_local.dart';
+import '../../data/respaldo/respaldo_archivo.dart';
 import '../../domain/ciclo_de_vida/cambio_de_corte.dart';
 import '../../domain/exportacion/exportar_csv.dart';
 import '../../domain/importacion/plantilla_csv.dart';
@@ -40,6 +41,7 @@ import '../importacion/pantalla_importar.dart';
 import '../meta/pantalla_meta_ahorro.dart';
 import 'pantalla_cambiar_corte.dart';
 import 'pantalla_nube.dart';
+import 'restaurar_respaldo.dart';
 import '../comun/hoja.dart';
 
 /// §8 del paquete: "Ajustes" es donde viven la exportación de datos, los
@@ -261,6 +263,40 @@ class _PantallaAjustesState extends State<PantallaAjustes> {
     }
   }
 
+  /// Respaldo completo en un archivo (spec §7.4, 2026-12-01): todo, para
+  /// guardarlo donde el usuario quiera o llevarlo a otro teléfono.
+  Future<void> _guardarRespaldo() async {
+    setState(() => _procesando = true);
+    try {
+      await _borrarExportacionesTemporales();
+      final ahora = DateTime.now();
+      final nombre = nombreDeRespaldo(ahora);
+      final contenido = await generarRespaldo(widget.almacenLocal, ahora: ahora);
+      if (kIsWeb) {
+        await _descargarEnWeb(nombre, contenido);
+        return;
+      }
+      final temporal = await getTemporaryDirectory();
+      final archivo = File('${temporal.path}/$nombre');
+      await archivo.writeAsString(contenido);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(archivo.path)],
+          subject: 'Respaldo — MAVfin',
+          sharePositionOrigin: _origenCompartir(),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _procesando = false);
+    }
+  }
+
+  Future<void> _restaurarRespaldo() async {
+    final restaurado = await restaurarDesdeArchivo(context, almacen: widget.almacenLocal, nube: _nube);
+    // De vuelta a Inicio, que recarga todo con el plan del respaldo.
+    if (restaurado && mounted) Navigator.of(context).popUntil((ruta) => ruta.isFirst);
+  }
+
   void _abrirDocumentoLegal(String titulo, String rutaAsset) {
     Navigator.of(context).push(
       MaterialPageRoute(
@@ -399,7 +435,8 @@ class _PantallaAjustesState extends State<PantallaAjustes> {
     if (!await dir.exists()) return;
     await for (final entidad in dir.list()) {
       final nombre = entidad.path.replaceAll('\\', '/').split('/').last;
-      if (entidad is File && (nombre.startsWith('gastos_') || nombre.startsWith('ingresos_y_cuentas_')) && nombre.endsWith('.csv')) {
+      if (entidad is File && ((nombre.startsWith('gastos_') || nombre.startsWith('ingresos_y_cuentas_')) && nombre.endsWith('.csv') ||
+              nombre.startsWith('respaldo_mavfin_'))) {
         await entidad.delete();
       }
     }
@@ -551,6 +588,24 @@ class _PantallaAjustesState extends State<PantallaAjustes> {
                 titulo: 'Respaldo en tu Google Drive',
                 subtitulo: 'Una copia privada en tu propia cuenta',
                 onTap: _irANube,
+              ),
+              RenglonApp(
+                icono: Icons.save_alt_rounded,
+                iconoCuadrado: true,
+                fondoIcono: _TinteAjustes.azul,
+                colorIcono: Colors.white,
+                titulo: 'Guardar respaldo en un archivo',
+                subtitulo: 'Todo, para guardarlo o llevarlo a otro teléfono',
+                onTap: _guardarRespaldo,
+              ),
+              RenglonApp(
+                icono: Icons.restore_rounded,
+                iconoCuadrado: true,
+                fondoIcono: _TinteAjustes.azul,
+                colorIcono: Colors.white,
+                titulo: 'Restaurar desde un archivo',
+                subtitulo: 'Deja tus datos como en el respaldo',
+                onTap: _restaurarRespaldo,
               ),
               RenglonApp(
                 icono: Icons.ios_share_outlined,
