@@ -26,6 +26,7 @@ import '../../domain/presupuesto/resumen_variables.dart';
 import '../../domain/presupuesto/ajuste_presupuesto_ciclo.dart';
 import '../../domain/presupuesto/apartado_estimado.dart';
 import '../../domain/presupuesto/cobertura_excesos.dart';
+import '../../domain/presupuesto/estado_fija.dart';
 import '../../domain/presupuesto/meta_base.dart';
 import '../../domain/presupuesto/traslado_sobrante.dart';
 import '../ciclo/hoja_traslado_sobrante.dart';
@@ -850,19 +851,26 @@ class _PantallaInicioState extends State<PantallaInicio> {
   }
 
   /// Un solo renglón para las fijas: "Al día" o "Por pagar"
-  /// (Inicio.dc.html); el detalle va en una hoja.
+  /// (Inicio.dc.html); el detalle va en una hoja. Una fija está pagada
+  /// solo si lo registrado llega a su monto (spec §1.5, pago en partes).
   Widget _renglonFijos(_DatosInicio datos) {
-    final pagada = {
-      for (final c in datos.fijas) c.id: (datos.rollupPorCategoria[c.id]?.conteoMovimientos ?? 0) > 0,
+    final estados = {
+      for (final c in datos.fijas)
+        c.id: EstadoFija(
+          monto: datos.rollupPorCategoria[c.id]?.presupuestoCentavos ?? c.montoFijoCentavos,
+          pagado: datos.rollupPorCategoria[c.id]?.totalCentavos ?? const Dinero.cero(),
+        ),
     };
-    final pendientes = [for (final c in datos.fijas) if (!pagada[c.id]!) c]
+    final pendientes = [for (final c in datos.fijas) if (!estados[c.id]!.completo) c]
       ..sort((a, b) => a.diaDelCiclo.compareTo(b.diaDelCiclo));
     final alDia = pendientes.isEmpty;
     final referencia = alDia ? datos.fijas.first : pendientes.first;
     final otras = datos.fijas.length - 1;
+    final estadoRef = estados[referencia.id]!;
     final subtitulo = alDia
         ? '${referencia.nombre}${otras > 0 ? ' y $otras más' : ''} · pagado'
-        : '${referencia.nombre} · vence ${fechaCorta(_fechaDeCobro(referencia))}'
+        : '${referencia.nombre} · '
+            '${estadoRef.pago == PagoFija.enParte ? 'faltan ${enPesos(estadoRef.falta)}' : 'vence ${fechaCorta(_fechaDeCobro(referencia))}'}'
             '${pendientes.length > 1 ? ' · y ${pendientes.length - 1} más' : ''}';
     return RenglonApp(
       icono: Icons.event_repeat_rounded,
@@ -871,7 +879,7 @@ class _PantallaInicioState extends State<PantallaInicio> {
       derecha: alDia
           ? const ChipEstado(tono: TonoEstado.exito, texto: 'Al día')
           : const ChipEstado(tono: TonoEstado.neutro, texto: 'Por pagar', icono: Icons.calendar_today_rounded),
-      onTap: () => _verFijas(datos, pagada),
+      onTap: () => _verFijas(datos, estados),
     );
   }
 
@@ -881,7 +889,7 @@ class _PantallaInicioState extends State<PantallaInicio> {
     return DateTime(inicio.year, inicio.month, inicio.day + (c.diaDelCiclo - 1).clamp(0, _ciclo.diasDelCiclo - 1));
   }
 
-  Future<void> _verFijas(_DatosInicio datos, Map<String, bool> pagada) async {
+  Future<void> _verFijas(_DatosInicio datos, Map<String, EstadoFija> estados) async {
     final textos = Theme.of(context).textTheme;
     final elegida = await mostrarHoja<CategoriaFija>(
       context,
@@ -900,8 +908,13 @@ class _PantallaInicioState extends State<PantallaInicio> {
                     RenglonApp(
                       emoji: c.emoji,
                       titulo: c.nombre,
-                      subtitulo: pagada[c.id]! ? 'Pagado' : 'Vence ${fechaCorta(_fechaDeCobro(c))}',
-                      monto: enPesos(datos.rollupPorCategoria[c.id]?.presupuestoCentavos ?? c.montoFijoCentavos),
+                      subtitulo: switch (estados[c.id]!.pago) {
+                        PagoFija.pagado => 'Pagado',
+                        PagoFija.enParte =>
+                          'Pagaste ${enPesos(estados[c.id]!.pagado)} · faltan ${enPesos(estados[c.id]!.falta)}',
+                        PagoFija.porPagar => 'Vence ${fechaCorta(_fechaDeCobro(c))}',
+                      },
+                      monto: enPesos(estados[c.id]!.monto),
                       onTap: () => Navigator.of(contexto).pop(c),
                     ),
                 ],

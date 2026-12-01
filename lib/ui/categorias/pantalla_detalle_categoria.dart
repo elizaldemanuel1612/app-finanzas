@@ -18,6 +18,7 @@ import '../../domain/modelos/categoria.dart';
 import '../../domain/modelos/estado_movimiento.dart';
 import '../../domain/modelos/movimiento.dart';
 import '../../domain/modelos/perfil.dart';
+import '../../domain/presupuesto/estado_fija.dart';
 import '../../domain/presupuesto/ajuste_presupuesto_ciclo.dart';
 import '../../domain/presupuesto/plan_de_ajuste.dart';
 import '../../domain/presupuesto/cobertura_excesos.dart';
@@ -328,23 +329,36 @@ class _PantallaDetalleCategoriaState extends State<PantallaDetalleCategoria> {
     final quedan = presupuesto == null ? null : presupuesto - gastado;
     final pasada = quedan != null && quedan.esNegativo;
     final tono = tonoDeRitmo(porcentajeUsado: rollup.porcentajeUsado, avanceCiclo: widget.avanceCiclo);
-    final pagado = rollup.conteoMovimientos > 0;
+    // Pagada solo si lo registrado llega al monto (spec §1.5, pago en partes).
+    final estadoFija = EstadoFija(monto: presupuesto ?? const Dinero.cero(), pagado: gastado);
 
     final chip = sinPresupuesto
         ? const ChipEstado(tono: TonoEstado.neutro, texto: 'Sin presupuesto')
         : esFija
-        ? (pagado
-            ? const ChipEstado(tono: TonoEstado.exito, texto: 'Pagado')
-            : const ChipEstado(tono: TonoEstado.neutro, texto: 'Por pagar', icono: Icons.calendar_today_rounded))
+        ? switch (estadoFija.pago) {
+            PagoFija.pagado => const ChipEstado(tono: TonoEstado.exito, texto: 'Pagado'),
+            PagoFija.enParte => const ChipEstado(tono: TonoEstado.atencion, texto: 'Pagado en parte'),
+            PagoFija.porPagar =>
+              const ChipEstado(tono: TonoEstado.neutro, texto: 'Por pagar', icono: Icons.calendar_today_rounded),
+          }
         : ChipEstado.ritmo(tono);
     final etiquetaCifra = esFija
-        ? (pagado ? 'Pagaste' : 'Monto fijo')
+        ? switch (estadoFija.pago) {
+            PagoFija.pagado => 'Pagaste',
+            PagoFija.enParte => 'Te falta pagar',
+            PagoFija.porPagar => 'Monto fijo',
+          }
         : sinPresupuesto
         ? 'Llevas este ciclo'
         : pasada
             ? 'Te pasaste por'
             : 'Te quedan';
-    final cifra = esFija ? (pagado ? gastado : presupuesto ?? gastado) : (quedan == null ? gastado : quedan.absoluto);
+    final cifra = esFija
+        ? switch (estadoFija.pago) {
+            PagoFija.pagado => gastado,
+            PagoFija.enParte => estadoFija.falta,
+            PagoFija.porPagar => presupuesto ?? gastado,
+          } : (quedan == null ? gastado : quedan.absoluto);
     final (pesos, centavos) = partesDeMonto(cifra);
 
     Widget dato(String etiqueta, String valor) => Expanded(
