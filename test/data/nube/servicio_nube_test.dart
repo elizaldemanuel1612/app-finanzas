@@ -5,6 +5,9 @@ import 'package:app_finanzas/data/almacenamiento/archivo_texto.dart';
 import 'package:app_finanzas/data/nube/respaldo_remoto.dart';
 import 'package:app_finanzas/data/nube/servicio_nube.dart';
 import 'package:app_finanzas/data/repositorios/local/almacen_local.dart';
+import 'package:app_finanzas/domain/modelos/cuenta.dart';
+import 'package:app_finanzas/domain/modelos/estado_movimiento.dart';
+import 'package:app_finanzas/domain/modelos/movimiento.dart';
 import 'package:app_finanzas/domain/modelos/perfil.dart';
 import 'package:app_finanzas/domain/sincronizacion/fusion.dart';
 import 'package:test/test.dart';
@@ -65,6 +68,86 @@ void main() {
     await nubeB.activar(ModoFusion.usarNube);
     expect(await b.perfil.obtener(), _perfil);
     expect((await _leer(b, 'categorias.json')).single['id'], 'c1');
+  });
+
+  // La red de seguridad de "¿esto ya va en el respaldo?": recorre
+  // `AlmacenLocal.nombresDeArchivo`, así que un archivo de datos nuevo entra
+  // solo — y si alguien lo agrega sin decirle a la fusión cuál es su clave,
+  // esta prueba truena.
+  test('cada archivo de datos de la app se respalda y se restaura idéntico', () async {
+    final a = _dispositivo();
+    final sembrado = <String, Object>{};
+    for (final nombre in AlmacenLocal.nombresDeArchivo) {
+      expect(claveDeArchivo(nombre), isNotNull, reason: '$nombre no tiene clave: no se sincronizaría');
+      final registro = {
+        'id': 'id-$nombre',
+        'clientId': 'cid-$nombre',
+        'patron': 'patron-$nombre',
+        'cicloId': '2026-11',
+        'categoriaId': 'c1',
+        'cuando': '2026-11-01T10:00:00.000',
+        'estado': 'activo',
+        // Campos que la fusión no conoce: opcionales, anidados y nulos.
+        'campoNuevo': {'a': 1, 'lista': [1, 'dos', null]},
+        'yaEnDeuda': true,
+      };
+      sembrado[nombre] = nombre == 'perfil.json' ? registro : [registro];
+      await a.archivos[nombre]!.escribir(jsonEncode(sembrado[nombre]));
+    }
+    await ServicioNube(almacen: a, remoto: drive).activar(ModoFusion.usarDispositivo);
+
+    final b = _dispositivo();
+    await ServicioNube(almacen: b, remoto: drive).activar(ModoFusion.usarNube);
+    for (final nombre in AlmacenLocal.nombresDeArchivo) {
+      expect(jsonDecode((await b.archivos[nombre]!.leer())!), sembrado[nombre], reason: nombre);
+    }
+  });
+
+  test('lo más nuevo viaja completo: compras a meses y los datos de una tarjeta', () async {
+    final a = _dispositivo();
+    await a.perfil.guardar(_perfil);
+    final mensualidad = Movimiento(
+      clientId: 'compra-1-m4',
+      fecha: DateTime(2026, 12, 12),
+      cicloId: '2026-12',
+      periodoNatural: '2026-12',
+      monto: const Dinero.pesos(1500),
+      categoriaId: 'casa',
+      medio: MedioPago.tarjeta,
+      descripcion: 'Pantalla',
+      estado: EstadoMovimiento.activo,
+      origenCaptura: OrigenCaptura.manual,
+      cuentaId: 'platino',
+      compraId: 'compra-1',
+      mensualidad: 4,
+      meses: 12,
+      diferido: 2,
+      yaEnDeuda: true,
+    );
+    final tarjeta = Cuenta(
+      id: 'platino',
+      nombre: 'Platino',
+      emoji: '💳',
+      tipo: TipoCuenta.credito,
+      llevaSaldo: true,
+      saldoInicial: const Dinero.pesos(-18000),
+      fechaSaldoInicial: DateTime(2026, 11, 1),
+      limite: const Dinero.pesos(60000),
+      diaCorte: 12,
+      diaPago: 1,
+    );
+    await a.movimientos.guardar(mensualidad);
+    await a.cuentas.guardar(tarjeta);
+    await ServicioNube(almacen: a, remoto: drive).activar(ModoFusion.usarDispositivo);
+
+    final b = _dispositivo();
+    await ServicioNube(almacen: b, remoto: drive).activar(ModoFusion.usarNube);
+    final restaurado = (await b.movimientos.listarTodos()).single;
+    expect(restaurado.toJson(), (await a.movimientos.listarTodos()).single.toJson());
+    expect((restaurado.compraId, restaurado.mensualidad, restaurado.meses, restaurado.diferido, restaurado.yaEnDeuda),
+        ('compra-1', 4, 12, 2, true));
+    final cuenta = (await b.cuentas.listarTodas()).firstWhere((c) => c.id == 'platino');
+    expect(cuenta.toJson(), tarjeta.toJson());
   });
 
   test('sin permiso concedido no ofrece restaurar ni pregunta', () async {

@@ -109,6 +109,7 @@ class _PantallaImportarState extends State<PantallaImportar> {
       ]),
       movimientosExistentes: movimientos,
       cuentasExistentes: await widget.cuentaRepositorio?.listarTodas() ?? const [],
+      hoy: DateTime.now(),
     );
 
     if (!mounted) return;
@@ -155,7 +156,7 @@ class _PantallaImportarState extends State<PantallaImportar> {
       final error = await acceso;
       if (error != null) throw error;
       await nube?.marcarReemplazo();
-      for (final cuenta in vistaPrevia.cuentasPorCrear) {
+      for (final cuenta in [...vistaPrevia.cuentasPorCrear, ...vistaPrevia.cuentasPorActualizar]) {
         await widget.cuentaRepositorio?.guardar(cuenta);
       }
       await widget.categoriaRepositorio.reemplazarTodas(vistaPrevia.categoriasFinales);
@@ -365,6 +366,22 @@ class _TarjetaVistaPrevia extends StatelessWidget {
                 children: vistaPrevia.categoriasPorActualizar
                     .map((c) => Chip(label: Text('${c.emoji} ${c.nombre}')))
                     .toList(),
+              ),
+            ],
+            if (vistaPrevia.cuentasPorCrear.isNotEmpty || vistaPrevia.cuentasPorActualizar.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Cuentas que se crean o cambian con el archivo:',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final c in [...vistaPrevia.cuentasPorCrear, ...vistaPrevia.cuentasPorActualizar])
+                    Chip(label: Text('${c.emoji} ${c.nombre} · ${c.tipo.etiqueta}')),
+                ],
               ),
             ],
             if (vistaPrevia.eliminaDatos && !importado) ...[

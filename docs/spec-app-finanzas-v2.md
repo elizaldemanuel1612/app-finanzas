@@ -490,12 +490,22 @@ Exportar todo a Excel/CSV cuando quieras. No quedas atrapado en la app — y te 
 | Estado | `Activo` / `Anulado` / `Pendiente` | Vacío → Activo. Otro texto → Activo con aviso (nunca tumba el renglón). Lo anulado se guarda anulado, sin contar en totales |
 | Cómo se registró | `Manual`, `Voz`, `Ticket`, `Recurrente`, `Importado` | Se conserva si se reconoce; si no, Importado |
 | ID | `clientId` | Si viene, es el `clientId`: reimportar en la misma cuenta no duplica (regla #2). Vacío → huella estable del archivo + renglón |
+| Meses | `2 de 12`; diferida, `1 de 12, diferido 3`; ya contada, `…, ya en la deuda` (§7.3.1) | Con el ID de la exportación (`{compraId}-m{n}`) se vuelve a ligar a su compra. **Sin ese ID (2026-12-01)** es una compra que ya se traía: el renglón es la mensualidad N (su monto y la fecha en que se cobra) y se crean también las que faltan hasta el plazo, una por mes. Si la compra es de antes de la fecha del saldo de su tarjeta, nacen ya contadas en la deuda. Texto que no se entiende → de contado, con aviso |
+| Tipo de cuenta | `Efectivo` / `Débito` / `Crédito` / `Ahorro` | Opcional, recomendado. Vacío → conserva; nueva: se deduce como en Cuenta |
+| Saldo inicial | Lo que había; en crédito, lo que se debía (positivo). Vacío si no se le lleva saldo | Opcional, recomendado. Con él la cuenta lleva saldo. Vacío → conserva; nueva: sin saldo |
+| Saldo desde | Fecha de ese saldo | Vacío → hoy (si el saldo no cambia, la fecha que ya tenía) |
+| Límite de crédito / Día de corte / Día de pago | Solo crédito | Opcionales. En otra cuenta se ignoran con aviso |
+| Cuenta activa | `Sí` / `No` | Vacío → conserva; nueva: Sí |
 
 Se exporta todo, también lo anulado: si no, reimportar revivía gastos que el usuario había quitado. El plan de cada categoría se repite en todos sus renglones; si dos renglones lo contradicen gana el primero, con aviso. Una categoría sin gastos sale en un renglón con Fecha y Monto vacíos.
 
 **Importar reemplaza (2026-10-31, excepción a la regla #3 pedida por el usuario).** Al terminar, los gastos y categorías de la cuenta son exactamente los del archivo: lo que no viene se elimina físicamente, incluido lo que estaba anulado. La vista previa dice cuánto se elimina y hay que confirmarlo. Un gasto con el mismo ID conserva su `cicloId` (regla #5), foto y ticket; una categoría con el mismo nombre conserva su id. Con el respaldo activo, la copia de Drive se sobrescribe con el dispositivo en vez de fusionarse, porque la fusión revive lo eliminado; si no hay red, queda pendiente para la siguiente sincronización. No se tocan perfil, ingresos extra ni ciclos cerrados: sus fotos guardadas (`snapshot`) conservan los totales con que se cerraron.
 
 **Ingresos y movimientos de cuentas (2026-11-16).** Ajustes → Tus datos → "Exportar ingresos y cuentas" da un segundo CSV (`exportarMovimientosCuentaCsv`): Fecha, Tipo (`Ingreso` / `Ajuste de saldo` / `Transferencia`), Monto (con signo solo en un ajuste que baja el saldo), Cuenta, Hacia la cuenta (transferencias), Categoría de ingreso (§7.3.4), Nota, Estado e ID; todo, también lo anulado. Va aparte porque sus columnas no son las de un gasto. Por ahora es solo de salida: la importación de CSV sigue siendo de gastos y categorías, y la plantilla le pide a la IA no incluir ingresos ni pagos de tarjeta.
+
+**Cuentas en el CSV de gastos (2026-12-01).** Los datos de cada cuenta se repiten en sus renglones, como el plan de cada categoría (gana lo primero que se lee); una cuenta sin gastos sale en un renglón con solo la cuenta. Al importar, una cuenta que ya existe toma lo que el archivo diga y conserva lo demás; las cuentas nunca se eliminan. Los apartados no van en este archivo: su dinero son transferencias.
+
+**Qué cubre cada cosa.** El respaldo en Drive (§4.2.1) copia **todos** los archivos de datos tal cual (`AlmacenLocal.nombresDeArchivo`), así que cualquier campo nuevo de un modelo viaja sin tocar nada; `test/data/nube/servicio_nube_test.dart` lo vigila. El CSV es para entrar y salir de la app: gastos, categorías y cuentas. No lleva perfil, objetivos, ciclos cerrados, ajustes de presupuesto ni reglas aprendidas, y los ingresos y transferencias solo se exportan.
 
 Para mover la cuenta completa sigue estando el respaldo en Drive (§4.2.1). Excel en algunos idiomas guarda con `;`: la importación lo detecta.
 

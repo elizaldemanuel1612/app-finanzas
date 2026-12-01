@@ -28,7 +28,24 @@ const encabezadosExportacion = [
   'ID',
   // Al final, para no mover las columnas de antes (2026-11-16, §7.3.1).
   'Meses',
+  // Los datos de cada cuenta, repetidos en sus renglones como el plan de
+  // cada categoría (2026-12-01, §7.4).
+  'Tipo de cuenta',
+  'Saldo inicial',
+  'Saldo desde',
+  'Límite de crédito',
+  'Día de corte',
+  'Día de pago',
+  'Cuenta activa',
 ];
+
+/// Cómo se escribe el tipo de cada cuenta; la importación lee lo mismo.
+const etiquetaTipoCuenta = {
+  TipoCuenta.efectivo: 'Efectivo',
+  TipoCuenta.debito: 'Débito',
+  TipoCuenta.credito: 'Crédito',
+  TipoCuenta.ahorro: 'Ahorro',
+};
 
 /// Cómo se escribe cada valor en el CSV, en palabras que entiende quien
 /// lo abre en una hoja de cálculo. La importación lee estas mismas
@@ -74,22 +91,26 @@ String exportarMovimientosCsv({
   final cuentaPorId = {for (final c in cuentas) c.id: c};
   final categoriasPorId = {for (final c in categorias) c.id: c};
   final conGastos = {for (final m in movimientos) m.categoriaId};
+  final cuentasConGastos = <String>{};
   final buffer = StringBuffer('\uFEFF');
   buffer.writeln(encabezadosExportacion.map(_celda).join(','));
 
   for (final m in movimientos) {
     final categoria = categoriasPorId[m.categoriaId];
+    final cuenta = cuentaPorId[cuentaDe(m)];
+    if (cuenta != null) cuentasConGastos.add(cuenta.id);
     final fila = [
       fechaParaCsv(m.fecha),
       _montoPlano(m.monto.centavos),
       ..._columnasDeCategoria(categoria, m.categoriaId),
       _neutralizarFormula(m.descripcion),
       etiquetaMedio[m.medio]!,
-      _neutralizarFormula(cuentaPorId[cuentaDe(m)]?.nombre ?? ''),
+      _neutralizarFormula(cuenta?.nombre ?? ''),
       etiquetaEstado[m.estado]!,
       etiquetaOrigen[m.origenCaptura]!,
       _neutralizarFormula(m.clientId),
       m.esAMeses ? textoDeMensualidad(m.mensualidad!, m.meses!, diferido: m.diferido, yaEnDeuda: m.yaEnDeuda) : '',
+      ..._columnasDeCuenta(cuenta),
     ];
     buffer.writeln(fila.map(_celda).join(','));
   }
@@ -98,7 +119,24 @@ String exportarMovimientosCsv({
   // solo lo que viene en el archivo, sin este renglón se perdería.
   for (final c in categorias) {
     if (conGastos.contains(c.id)) continue;
-    final fila = ['', '', ..._columnasDeCategoria(c, c.id), '', '', '', '', '', '', ''];
+    final fila = ['', '', ..._columnasDeCategoria(c, c.id), '', '', '', '', '', '', '', ..._columnasDeCuenta(null)];
+    buffer.writeln(fila.map(_celda).join(','));
+  }
+
+  // Lo mismo con una cuenta sin gastos: su renglón solo lleva la cuenta.
+  // Los apartados no van: su dinero son transferencias, que viven en el
+  // otro archivo.
+  for (final c in cuentas) {
+    if (cuentasConGastos.contains(c.id) || c.esApartado) continue;
+    final fila = [
+      ...List.filled(11, ''),
+      _neutralizarFormula(c.nombre),
+      '',
+      '',
+      '',
+      '',
+      ..._columnasDeCuenta(c),
+    ];
     buffer.writeln(fila.map(_celda).join(','));
   }
 
@@ -178,6 +216,26 @@ List<String> _columnasDeCategoria(Categoria? categoria, String idSiNoExiste) => 
           _siNo(c.activa),
         ],
     };
+
+/// Tipo, saldo inicial (en crédito, lo que se debía: positivo), desde
+/// cuándo, límite, corte, pago y si sigue activa. Sin saldo llevado, el
+/// saldo y su fecha van vacíos.
+List<String> _columnasDeCuenta(Cuenta? c) => c == null
+    ? List.filled(7, '')
+    : [
+        etiquetaTipoCuenta[c.tipo]!,
+        if (c.llevaSaldo) ...[
+          _montoPlano(c.tipo == TipoCuenta.credito ? -c.saldoInicial.centavos : c.saldoInicial.centavos),
+          fechaParaCsv(c.fechaSaldoInicial),
+        ] else ...[
+          '',
+          '',
+        ],
+        c.limite == null ? '' : _montoPlano(c.limite!.centavos),
+        c.diaCorte == null ? '' : '${c.diaCorte}',
+        c.diaPago == null ? '' : '${c.diaPago}',
+        _siNo(c.activa),
+      ];
 
 String _siNo(bool valor) => valor ? 'Sí' : 'No';
 

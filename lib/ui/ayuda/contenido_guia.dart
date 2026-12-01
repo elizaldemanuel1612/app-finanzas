@@ -323,8 +323,8 @@ const _temaTusDatos = TemaGuia(
   bloques: [
     Parrafo(
       '**Exportar mis gastos** genera un CSV con todo tu historial —incluido '
-      'lo anulado, y el emoji y presupuesto de cada categoría—, listo para compartir, '
-      'guardar aparte o volver a importar sin perder nada. '
+      'lo anulado, el emoji y presupuesto de cada categoría, y los datos de cada cuenta—, '
+      'listo para compartir, guardar aparte o volver a importar. '
       '**Exportar ingresos y cuentas** da otro CSV con lo que te entró, los ajustes de saldo '
       'y las transferencias entre tus cuentas (ese es solo para consultar: no se importa).',
     ),
@@ -332,6 +332,10 @@ const _temaTusDatos = TemaGuia(
     Pasos([
       'Descarga la plantilla de ejemplo, si no tienes tu propio archivo. '
           'Solo fecha y monto son obligatorios; las demás columnas pueden ir vacías.',
+      'Si quieres, pon también tus cuentas: su tipo, lo que tienes (o lo que debes en la '
+          'tarjeta), su límite y sus días de corte y de pago.',
+      'Una compra a meses que sigues pagando va en un solo renglón: la mensualidad, la '
+          'fecha en que te la cobran y en cuál vas ("3 de 6"). Las que faltan se crean solas.',
       'Elige tu CSV desde Ajustes → Importar gastos.',
       'Revisa la vista previa antes de confirmar — no se guarda nada '
           'hasta que aceptas.',

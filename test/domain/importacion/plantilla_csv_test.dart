@@ -35,25 +35,49 @@ void main() {
       calculadoraCiclo: const CalculadoraCiclo(1),
       categoriasExistentes: const [],
       cuentasExistentes: cuentasBase(DateTime(2026, 8, 1)),
+      hoy: DateTime(2026, 9, 1),
     );
 
     final datos = (resultado as Exito<ResultadoImportacion>).valor;
     expect(datos.renglonesConProblema, isEmpty);
-    // Solo avisa que "BBVA débito" no existía y se crea, de débito.
-    expect(datos.avisos.single.motivo, contains('BBVA débito'));
-    expect(datos.cuentasPorCrear.single.tipo, TipoCuenta.debito);
-    expect(datos.movimientos.first.cuentaId, datos.cuentasPorCrear.single.id);
-    expect(datos.movimientos.last.cuentaId, idCuentaEfectivo);
-    expect(datos.movimientos, hasLength(2));
+    // Solo avisa de las tres cuentas que no existían y se crean.
+    expect([for (final a in datos.avisos) a.motivo], [
+      contains('BBVA débito'),
+      contains('Banamex oro'),
+      contains('Ahorro para viaje'),
+    ]);
+    expect(datos.cuentasPorActualizar, isEmpty, reason: 'Efectivo ya existía y el archivo no le cambia nada');
+    final [bbva, banamex, viaje] = datos.cuentasPorCrear;
+    expect((bbva.tipo, bbva.llevaSaldo, bbva.saldoInicial, bbva.fechaSaldoInicial),
+        (TipoCuenta.debito, true, const Dinero.pesos(8500), DateTime(2026, 8, 1)));
+    // En crédito el saldo es lo que se debe: se guarda negativo.
+    expect((banamex.tipo, banamex.saldoInicial, banamex.limite, banamex.diaCorte, banamex.diaPago),
+        (TipoCuenta.credito, const Dinero.pesos(-18200), const Dinero.pesos(60000), 12, 1));
+    // Sin "Saldo desde", cuenta desde hoy.
+    expect((viaje.tipo, viaje.saldoInicial, viaje.fechaSaldoInicial),
+        (TipoCuenta.ahorro, const Dinero.pesos(25000), DateTime(2026, 9, 1)));
+    expect(datos.movimientos.first.cuentaId, bbva.id);
+    expect(datos.movimientos[1].cuentaId, idCuentaEfectivo);
+    // La compra a meses "3 de 6": la 3 y las tres que faltan, una por mes,
+    // ya contadas en lo que se debía (la compra es de antes del saldo).
+    final aMeses = datos.movimientos.sublist(2);
+    expect([for (final m in aMeses) (m.mensualidad, m.meses, m.fecha)], [
+      (3, 6, DateTime(2026, 8, 12)),
+      (4, 6, DateTime(2026, 9, 12)),
+      (5, 6, DateTime(2026, 10, 12)),
+      (6, 6, DateTime(2026, 11, 12)),
+    ]);
+    expect(aMeses.every((m) => m.yaEnDeuda && m.cuentaId == banamex.id && m.compraId == aMeses.first.compraId), isTrue);
+    expect(aMeses.every((m) => m.monto == const Dinero.pesos(1500)), isTrue);
     expect(datos.movimientos.first.monto, const Dinero.pesos(450));
     expect(datos.movimientos.first.fecha, DateTime(2026, 8, 5, 13, 30));
-    expect(datos.movimientos.last.medio, MedioPago.efectivo);
+    expect(datos.movimientos[1].medio, MedioPago.efectivo);
     expect(
       [for (final c in datos.categoriasPorCrear) '${c.emoji} ${c.nombre}'],
-      ['🛒 Súper', '🍿 Salidas', '🏠 Vivienda'],
+      ['🛒 Súper', '🍿 Salidas', '🏠 Vivienda', '🛍️ Compras'],
     );
     expect((datos.categoriasFinales.first as CategoriaVariable).presupuestoMensualCentavos, const Dinero.pesos(6000));
-    expect((datos.categoriasFinales.last as CategoriaFija).montoFijoCentavos, const Dinero.pesos(12000));
+    expect((datos.categoriasFinales[2] as CategoriaFija).montoFijoCentavos, const Dinero.pesos(12000));
   });
 
   test('la ayuda describe cada columna, en el mismo orden', () {
