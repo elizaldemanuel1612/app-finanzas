@@ -54,13 +54,15 @@ Se define **al crear cada categoría**, con una sola pregunta: *¿el monto es si
 | Barra de ritmo | No aplica | Sí |
 | Plan de ajuste | Excluida — no se puede recortar la renta | Incluida |
 | Rebalanceo | No se le puede quitar presupuesto | Sí |
-| Estado | Pagado / pendiente | % usado y proyección |
+| Estado | Pagado / pagado en parte / por pagar | % usado y proyección |
 | Campos extra | `montoFijo`, `diaDelCiclo` | `presupuestoMensual` |
 
 **Efecto en el pronóstico del ciclo:**
 ```
 Cierre estimado = Σ fijas (determinista) + Σ variables (MPC)
 ```
+
+**Pago en partes (2026-12-01).** Una fija está *pagada* solo cuando lo registrado en el ciclo llega a su monto; con algo registrado pero menos, está *pagada en parte* y se muestra lo que falta ("Pagaste $X · faltan $Y"). Tener un gasto no basta: la renta pagada en dos partes no está al día con la primera. Lógica en `domain/presupuesto/estado_fija.dart`.
 
 **Si el monto real difiere del declarado**, la app pregunta si fue excepción de un mes o si actualiza el monto para los siguientes ciclos. Nunca lo cambia sola.
 
