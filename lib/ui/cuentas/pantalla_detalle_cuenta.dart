@@ -131,7 +131,7 @@ class _PantallaDetalleCuentaState extends State<PantallaDetalleCuenta> {
         // En ahorro e inversión un ajuste es lo que ganó o perdió de valor.
         TipoMovimientoCuenta.ajuste when cuenta.tipo == TipoCuenta.ahorro =>
           a.efectoEn(cuenta.id).esNegativo ? 'Baja de valor' : 'Rendimiento',
-        TipoMovimientoCuenta.ajuste => 'Ajuste de saldo',
+        TipoMovimientoCuenta.ajuste => a.nota.isEmpty ? 'Ajuste de saldo' : a.nota,
         TipoMovimientoCuenta.transferencia when a.cuentaId == cuenta.id =>
           'A ${nombres[a.cuentaDestinoId] ?? 'otra cuenta'}$nota',
         TipoMovimientoCuenta.transferencia => cuenta.tipo == TipoCuenta.credito
@@ -440,6 +440,43 @@ class _PantallaDetalleCuentaState extends State<PantallaDetalleCuenta> {
     await _cargar();
   }
 
+  /// "Ya pagué lo que pedía el banco" (spec §7.3.1, 2026-12-03): quita lo
+  /// que la app daba por pendiente del corte con un ajuste —no sale de
+  /// ninguna cuenta— para que lo que se debe quede como en el estado de
+  /// cuenta. Se puede eliminar como cualquier ajuste.
+  Future<void> _cuadrarCorte(PagoTarjeta pago) async {
+    final ajuste = ajusteParaCuadrarCorte(pago);
+    if (ajuste == null) return;
+    final debe = Dinero(-(_saldo ?? const Dinero.cero()).centavos);
+    final quedaria = debe - ajuste.monto;
+    final si = await showDialog<bool>(
+      context: context,
+      builder: (contexto) => AlertDialog(
+        title: Text('¿Quitar ${enPesos(ajuste.monto)}?'),
+        content: Text(
+          'Si ya pagaste lo que pedía tu estado de cuenta, la diferencia no la debes. '
+          '${quedaria.esNegativo ? 'Te quedarían ${enPesos(Dinero(-quedaria.centavos))} a favor.' : 'Quedarías debiendo ${enPesos(quedaria)}.'}\n\n'
+          'Si después ves que sí la debías, elimina este ajuste en los movimientos de la tarjeta.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(contexto, false), child: const Text('Cancelar')),
+          TextButton(onPressed: () => Navigator.pop(contexto, true), child: const Text('Quitar diferencia')),
+        ],
+      ),
+    );
+    if (si != true) return;
+    await widget.movimientoCuentaRepositorio.guardar(MovimientoCuenta(
+      clientId: _uuid.v4(),
+      cuentaId: _cuenta.id,
+      fecha: DateTime.now(),
+      monto: ajuste.monto,
+      tipo: TipoMovimientoCuenta.ajuste,
+      entra: ajuste.entra,
+      nota: 'Diferencia con el estado de cuenta',
+    ));
+    await _cargar();
+  }
+
   /// Anula el abono o ajuste; si el abono creó un ingreso del ciclo, también.
   Future<void> _anular(MovimientoCuenta m) async {
     final si = await showDialog<bool>(
@@ -611,12 +648,26 @@ class _PantallaDetalleCuentaState extends State<PantallaDetalleCuenta> {
                     final frases = frasesDePago(pago);
                     final pagar = pago.estado != EstadoPagoTarjeta.sinPendiente &&
                         _cuentas.where((c) => c.activa).length > 1;
+                    // Ya pagó y no cuadró con el banco: lo fácil es quitar
+                    // la diferencia; "Pagar" queda por si de verdad debe.
+                    final cuadrar = pago.pagoIncompleto && _cuenta.activa;
                     return Aviso(
                       tono: frases.tono,
                       titulo: frases.titulo,
                       apoyo: frases.apoyo,
-                      accion: pagar ? 'Pagar esta tarjeta' : null,
-                      onAccion: pagar ? _transferir : null,
+                      accion: cuadrar
+                          ? 'Quitar la diferencia de ${enPesos(pago.monto)}'
+                          : pagar
+                              ? 'Pagar esta tarjeta'
+                              : null,
+                      onAccion: cuadrar
+                          ? () => _cuadrarCorte(pago)
+                          : pagar
+                              ? _transferir
+                              : null,
+                      boton: cuadrar && pagar
+                          ? TextButton(onPressed: _transferir, child: const Text('Pagar'))
+                          : null,
                     );
                   }),
                 ] else if (esCredito && _cuenta.activa) ...[

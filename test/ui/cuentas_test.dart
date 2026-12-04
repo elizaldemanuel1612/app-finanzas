@@ -4,6 +4,7 @@ import 'package:app_finanzas/data/repositorios/local/cuenta_repositorio_archivo.
 import 'package:app_finanzas/data/repositorios/local/movimiento_cuenta_repositorio_archivo.dart';
 import 'package:app_finanzas/domain/modelos/cuenta.dart';
 import 'package:app_finanzas/domain/modelos/ingreso_extra.dart';
+import 'package:app_finanzas/domain/modelos/movimiento_cuenta.dart';
 import 'package:app_finanzas/domain/modelos/perfil.dart';
 import 'package:app_finanzas/ui/cuentas/pantalla_detalle_cuenta.dart';
 import 'package:flutter/material.dart';
@@ -156,5 +157,57 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(r'$2,800.00'), findsOneWidget);
     expect(find.text(r'Disponible: $7,200.00 de $10,000.00'), findsOneWidget);
+  });
+
+  testWidgets('pagó la tarjeta y no cuadró con el banco: un toque quita la diferencia (2026-12-03)', (tester) async {
+    final cuentas = CuentaRepositorioArchivo.sobre(ArchivoTextoMemoria());
+    final movimientosCuenta = MovimientoCuentaRepositorioArchivo.sobre(ArchivoTextoMemoria());
+    final hoy = DateTime.now();
+    final corte = hoy.subtract(const Duration(days: 5));
+    final platino = Cuenta(
+      id: 'platino',
+      nombre: 'Platino',
+      emoji: '💳',
+      tipo: TipoCuenta.credito,
+      llevaSaldo: true,
+      saldoInicial: const Dinero.pesos(-3000),
+      fechaSaldoInicial: DateTime(2026, 1, 1),
+      limite: const Dinero.pesos(10000),
+      diaCorte: corte.day,
+      diaPago: corte.day,
+    );
+    await cuentas.guardar(platino);
+    await movimientosCuenta.guardar(MovimientoCuenta(
+      clientId: 'pago',
+      cuentaId: 'platino',
+      fecha: hoy,
+      monto: const Dinero.pesos(2540),
+      tipo: TipoMovimientoCuenta.abono,
+      entra: true,
+    ));
+
+    await tester.pumpWidget(MaterialApp(
+      home: PantallaDetalleCuenta(
+        cuenta: platino,
+        perfil: const Perfil(diaCorte: 1, ingresoBaseMensual: Dinero.pesos(20000)),
+        cuentaRepositorio: cuentas,
+        movimientoRepositorio: MovimientoRepositorioMemoria([]),
+        movimientoCuentaRepositorio: movimientosCuenta,
+        ingresoExtraRepositorio: IngresoExtraRepositorioMemoria([]),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(r'Ya pagaste $2,540'), findsOneWidget);
+    expect(find.text('Pagar'), findsOneWidget, reason: 'por si de verdad lo debe');
+
+    await tester.tap(find.text(r'Quitar la diferencia de $460'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(r'Quedarías debiendo $0'), findsOneWidget);
+    await tester.tap(find.text('Quitar diferencia'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sin pago pendiente de Platino'), findsOneWidget);
+    expect(find.text('Diferencia con el estado de cuenta'), findsOneWidget);
+    expect(find.text(r'Disponible: $10,000.00 de $10,000.00'), findsOneWidget);
   });
 }
