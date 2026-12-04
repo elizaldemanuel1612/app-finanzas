@@ -412,6 +412,11 @@ const _temaCuentasYTarjetas = TemaGuia(
       'antes de qué fecha; el aviso te lleva a la tarjeta, donde **Pagar '
       'esta tarjeta** registra el pago desde tu débito.',
     ),
+    Parrafo(
+      'Si ya pagaste lo que pedía tu banco y aun así la app dice que falta un '
+      'poco, toca **Quitar la diferencia** en ese aviso: tu deuda queda como en '
+      'tu estado de cuenta. Si después ves que sí lo debías, elimina ese ajuste.',
+    ),
     Subtitulo('Meses sin intereses'),
     Parrafo(
       'Al registrar un gasto con una tarjeta de crédito, toca el chip **Meses** y '

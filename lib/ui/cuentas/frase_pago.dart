@@ -27,7 +27,12 @@ import '../comun/formato_fecha.dart';
           ? 'Te faltan $monto: gastaste ${enPesos(p.gastadoPeriodo)} en el periodo que cortó el $corte '
               'y ya abonaste ${enPesos(p.abonado)}.'
           : 'Gastaste $monto con ella en el periodo que cortó el $corte.')
-      : 'Para no pagar intereses: $monto (corte del $corte).';
+      : p.pagoIncompleto
+          // Ya pagó y aun así queda algo: casi siempre el banco pidió un
+          // poco distinto (2026-12-03). La salida es quitar la diferencia.
+          ? 'Ya pagaste ${enPesos(p.pagadoDesdeCorte)} desde el corte del $corte y aquí faltan $monto. '
+              'Si el banco te pedía menos, quita la diferencia.'
+          : 'Para no pagar intereses: $monto (corte del $corte).';
   final tono = p.diasParaPagar < 0
       ? TonoEstado.peligro
       : p.diasParaPagar <= 7

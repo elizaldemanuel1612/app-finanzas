@@ -39,11 +39,22 @@ final class PagoTarjeta {
   /// del corte anterior). Con saldo, los dos son cero: ya están en la deuda.
   final Dinero gastadoPeriodo;
   final Dinero abonado;
+
+  /// Solo con saldo: lo que entró a la tarjeta (abonos y transferencias)
+  /// desde el corte. Si ya se pagó y aun así queda [monto], el pago no
+  /// cuadró con lo que calcula la app ([pagoIncompleto]).
+  final Dinero pagadoDesdeCorte;
   final bool esReferencia;
   final EstadoPagoTarjeta estado;
 
   /// Días de hoy a [fechaPago]: 0 si vence hoy, negativo si ya pasó.
   final int diasParaPagar;
+
+  /// Ya se pagó algo desde el corte y aun así queda pendiente: casi siempre
+  /// es que el banco pidió un poco distinto de lo que calculó la app
+  /// (spec §7.3.1, 2026-12-03). Se ofrece quitar la diferencia con un
+  /// ajuste ([ajusteParaCuadrarCorte]).
+  bool get pagoIncompleto => !esReferencia && monto.esPositivo && pagadoDesdeCorte.esPositivo;
 
   const PagoTarjeta({
     required this.cuenta,
@@ -53,6 +64,7 @@ final class PagoTarjeta {
     required this.monto,
     this.gastadoPeriodo = const Dinero.cero(),
     this.abonado = const Dinero.cero(),
+    this.pagadoDesdeCorte = const Dinero.cero(),
     required this.esReferencia,
     required this.estado,
     required this.diasParaPagar,
@@ -113,7 +125,9 @@ PagoTarjeta? pagoDeTarjeta(
   final EstadoPagoTarjeta estado;
   var gastadoPeriodo = const Dinero.cero();
   var abonado = const Dinero.cero();
+  var pagadoDesdeCorte = const Dinero.cero();
   if (deuda != null) {
+    pagadoDesdeCorte = _entradas(cuenta, movimientosCuenta, desde: finDelCorte);
     // Lo de después del corte va al siguiente; los pagos de después ya
     // bajaron la deuda.
     final despues = suma((f) => !f.isBefore(finDelCorte) && !f.isBefore(cuenta.fechaSaldoInicial));
@@ -128,15 +142,7 @@ PagoTarjeta? pagoDeTarjeta(
     // Lo que entró a la tarjeta (abonos y transferencias) después de la fecha
     // de pago del corte anterior es para este corte; lo de antes pagó aquel.
     final desde = fechaDePago(corteAnterior, diaPago).add(const Duration(days: 1));
-    abonado = Dinero(movimientosCuenta
-        .where((m) =>
-            m.tipo != TipoMovimientoCuenta.ajuste &&
-            m.estado == EstadoMovimientoCuenta.activo &&
-            m.toca(cuenta.id) &&
-            !m.fecha.isBefore(desde))
-        .map((m) => m.efectoEn(cuenta.id).centavos)
-        .where((c) => c > 0)
-        .fold<int>(0, (total, c) => total + c));
+    abonado = _entradas(cuenta, movimientosCuenta, desde: desde);
     final pendiente = gastadoPeriodo - abonado;
     monto = pendiente.esPositivo ? pendiente : const Dinero.cero();
     // Sin saldo no se sabe si ya se pagó: pasada la fecha, ya no se avisa.
@@ -150,11 +156,34 @@ PagoTarjeta? pagoDeTarjeta(
     monto: monto,
     gastadoPeriodo: gastadoPeriodo,
     abonado: abonado,
+    pagadoDesdeCorte: pagadoDesdeCorte,
     esReferencia: deuda == null,
     estado: estado,
     diasParaPagar: dias,
   );
 }
+
+/// Lo que entró a [cuenta] (abonos y transferencias, no ajustes) desde
+/// [desde].
+Dinero _entradas(Cuenta cuenta, List<MovimientoCuenta> movimientosCuenta, {required DateTime desde}) => Dinero(
+      movimientosCuenta
+          .where((m) =>
+              m.tipo != TipoMovimientoCuenta.ajuste &&
+              m.estado == EstadoMovimientoCuenta.activo &&
+              m.toca(cuenta.id) &&
+              !m.fecha.isBefore(desde))
+          .map((m) => m.efectoEn(cuenta.id).centavos)
+          .where((c) => c > 0)
+          .fold<int>(0, (total, c) => total + c),
+    );
+
+/// "Ya pagué lo que pedía el banco" (spec §7.3.1, 2026-12-03): el ajuste que
+/// quita lo que la app daba por pendiente del corte, para que lo que se debe
+/// quede como en el estado de cuenta. Baja la deuda en [PagoTarjeta.monto];
+/// no es un pago: no sale de ninguna cuenta. `null` si no hay nada que
+/// cuadrar.
+({Dinero monto, bool entra})? ajusteParaCuadrarCorte(PagoTarjeta pago) =>
+    pago.esReferencia || !pago.monto.esPositivo ? null : (monto: pago.monto, entra: true);
 
 /// El aviso de Inicio: el pago más urgente que esté vencido o venza en los
 /// próximos [dias] días, de las tarjetas activas. `null` si no hay.

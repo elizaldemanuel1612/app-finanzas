@@ -174,6 +174,52 @@ void main() {
     });
   });
 
+  group('pago que no cuadró con el banco (2026-12-03)', () {
+    final gastos = [_gasto(1000, DateTime(2026, 11, 3)), _gasto(300, DateTime(2026, 11, 8))];
+
+    test('pagó menos de lo que calcula la app: queda la diferencia y se puede quitar con un ajuste', () {
+      final p = pagoDeTarjeta(
+        _tarjeta(),
+        gastos,
+        [_pago(540, DateTime(2026, 11, 9)), _transferencia(400, DateTime(2026, 11, 20))],
+        hoy: DateTime(2026, 11, 27),
+      )!;
+      expect(p.pagadoDesdeCorte, Dinero.pesos(940));
+      expect(p.monto, Dinero.pesos(60));
+      expect(p.estado, EstadoPagoTarjeta.vencido);
+      expect(p.pagoIncompleto, isTrue);
+      expect(ajusteParaCuadrarCorte(p), (monto: Dinero.pesos(60), entra: true));
+
+      // Con el ajuste guardado, ya no hay nada pendiente del corte.
+      final ajuste = MovimientoCuenta(
+        clientId: 'cuadre',
+        cuentaId: 'platino',
+        fecha: DateTime(2026, 11, 27),
+        monto: Dinero.pesos(60),
+        tipo: TipoMovimientoCuenta.ajuste,
+        entra: true,
+      );
+      final despues = pagoDeTarjeta(
+        _tarjeta(),
+        gastos,
+        [_pago(540, DateTime(2026, 11, 9)), _transferencia(400, DateTime(2026, 11, 20)), ajuste],
+        hoy: DateTime(2026, 11, 27),
+      )!;
+      expect((despues.monto, despues.estado, despues.pagoIncompleto), (const Dinero.cero(), EstadoPagoTarjeta.sinPendiente, false));
+      expect(ajusteParaCuadrarCorte(despues), isNull);
+    });
+
+    test('sin pagar nada no es un pago incompleto; sin saldo no hay ajuste', () {
+      final sinPagar = pagoDeTarjeta(_tarjeta(), gastos, [], hoy: DateTime(2026, 11, 27))!;
+      expect(sinPagar.pagoIncompleto, isFalse);
+      expect(ajusteParaCuadrarCorte(sinPagar), isNotNull, reason: 'el ajuste se puede ofrecer igual');
+      final referencia = pagoDeTarjeta(_tarjeta(conSaldo: false), gastos, [_pago(100, DateTime(2026, 11, 9))], hoy: DateTime(2026, 11, 10))!;
+      expect(referencia.pagadoDesdeCorte, const Dinero.cero());
+      expect(referencia.pagoIncompleto, isFalse);
+      expect(ajusteParaCuadrarCorte(referencia), isNull);
+    });
+  });
+
   test('el más urgente: vencido o dentro de 7 días, de las activas', () {
     final gastos = [
       _gasto(1000, DateTime(2026, 11, 1)),
