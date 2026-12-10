@@ -56,21 +56,26 @@ void main() {
     ));
     await tester.pumpAndSettle();
 
-    // Por omisión, lo que falta.
+    // Por omisión, lo que falta, con el plan: la meta de apartado (todo el
+    // ingreso, sin categorías) es la bolsa para Viaje.
     expect(find.text('Te faltan'), findsOneWidget);
+    expect(find.text('Tu plan de ahorro'), findsOneWidget);
+    expect(find.textContaining('por ciclo llegas a todo a tiempo'), findsOneWidget);
     expect(find.text('Por cumplir · 1'), findsOneWidget);
     expect(find.text('Logrados · 1'), findsOneWidget);
-    expect(find.text('Viaje'), findsOneWidget);
+    expect(find.text('Viaje'), findsWidgets, reason: 'su tarjeta y sus renglones del plan');
     expect(find.text('Depa'), findsNothing);
 
     await tester.tap(find.text('Logrados · 1'));
     await tester.pumpAndSettle();
     expect(find.text('Depa'), findsOneWidget);
+    await tester.ensureVisible(find.text('Ya lo usé, archivar'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Ya lo usé, archivar'));
     await tester.pumpAndSettle();
     expect((await objetivos.listarTodos()).firstWhere((o) => o.id == 'depa').activo, isFalse);
     // Sin logrados, vuelve a lo que falta.
-    expect(find.text('Viaje'), findsOneWidget);
+    expect(find.text('Viaje'), findsWidgets, reason: 'su tarjeta y sus renglones del plan');
     expect(find.textContaining('Logrados'), findsNothing);
 
     await tester.tap(find.text('Archivados · 1'));

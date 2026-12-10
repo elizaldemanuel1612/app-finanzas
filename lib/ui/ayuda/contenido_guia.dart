@@ -484,15 +484,22 @@ const _temaPatrimonioYObjetivos = TemaGuia(
       '"Fondo de emergencias") con su monto, su fecha y la cuenta de ahorro '
       'o el apartado donde vive. Su avance es el saldo de esa cuenta: no hay que '
       'registrarlo aparte. Arriba ves cuánto **Te faltan** en los que no has '
-      'cumplido y cuánto apartar en este ciclo para ir a tiempo. Los separas en '
+      'cumplido y **Tu plan de ahorro**. Los separas en '
       '**Por cumplir**, **Logrados** y **Archivados**; cuando uses lo de un logrado, '
       'toca **Ya lo usé, archivar**.',
     ),
     Parrafo(
-      'Cada objetivo te dice si vas a tiempo o lento para llegar a su fecha y '
-      'cuánto apartar en cada ciclo, según los días que quedan de cada uno. Si ya pasó la fecha, **Cambiar fecha** lo '
-      'pone al día. Desde la edición de un objetivo puedes **Archivar objetivo** '
-      'o eliminarlo; el dinero de su cuenta no se toca.',
+      'Lo que apartas por ciclo es una sola bolsa para todos tus objetivos: va '
+      'primero al de la fecha más cercana y, cuando lo completa, sigue con el '
+      'siguiente; los que no tienen fecha van al final. El plan te dice cuánto va '
+      'a cada uno este ciclo y el siguiente, y si así llegas a todo. Si no, te dice '
+      'cuánto necesitarías apartar, con **Apartar más** y **Cambiar fecha**.',
+    ),
+    Parrafo(
+      'Cada objetivo dice cuánto le toca y cuándo llega: **A tiempo** o **Se '
+      'atrasa**. Si ya pasó la fecha, **Cambiar fecha** lo pone al día. Desde la '
+      'edición de un objetivo puedes **Archivar objetivo** o eliminarlo; el dinero '
+      'de su cuenta no se toca.',
     ),
   ],
 );

@@ -591,6 +591,7 @@ class _PantallaInicioState extends State<PantallaInicio> {
           cicloRepositorio: widget.cicloRepositorio,
           nombre: _nombre,
           alAbrirAjustes: _irAAjustes,
+          alIrAMeta: _irAMeta,
         ),
     };
     // Atrás en otra pestaña regresa a Inicio, no cierra la app.
