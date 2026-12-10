@@ -22,6 +22,18 @@ final class _IAFalsa implements ClienteIA {
   }
 }
 
+/// Falla la primera vez, como Gemini cuando no contesta a tiempo.
+final class _IAQueTarda implements ClienteIA {
+  var llamadas = 0;
+  List<MensajeIA> mensajes = const [];
+  @override
+  Future<String> responder({required String sistema, required List<MensajeIA> mensajes, int maxTokens = 800, bool json = false}) async {
+    this.mensajes = mensajes;
+    if (llamadas++ == 0) throw const ErrorIA('Tu IA tardó demasiado en responder. Intenta de nuevo.', codigo: 408);
+    return 'Ya quedó.';
+  }
+}
+
 Widget _app(Widget pantalla) => MaterialApp(theme: construirTema(), home: pantalla);
 
 void main() {
@@ -107,5 +119,25 @@ void main() {
     await tester.pumpWidget(_app(PantallaComplementosIA(servicio: servicio)));
     await tester.pumpAndSettle();
     expect(find.text('Dejar que tu IA vea tus números'), findsNothing);
+  });
+
+  testWidgets('tras un error, Reintentar vuelve a preguntar lo mismo sin repetir la burbuja (2026-12-10)', (tester) async {
+    final ia = _IAQueTarda();
+    final servicio = ServicioIA(AlmacenConfiguracionIA(ArchivoTextoMemoria()), apple: ia);
+    await servicio.conectarApple();
+    await tester.pumpWidget(_app(PantallaAsistente(servicio: servicio)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('¿Cómo registro un gasto?'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('tardó demasiado'), findsOneWidget);
+
+    await tester.tap(find.text('Reintentar'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('tardó demasiado'), findsNothing);
+    expect(find.text('Reintentar'), findsNothing);
+    expect(find.textContaining('Ya quedó'), findsOneWidget);
+    expect(ia.mensajes.single.texto, '¿Cómo registro un gasto?');
+    expect(find.text('¿Cómo registro un gasto?'), findsOneWidget);
   });
 }

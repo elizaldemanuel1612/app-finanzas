@@ -76,12 +76,21 @@ class _PantallaAsistenteState extends State<PantallaAsistente> {
     }
   }
 
-  Future<void> _preguntar([String? sugerida]) async {
+  /// Vuelve a preguntar lo último tras un error (2026-12-10): con la clave
+  /// gratis, a veces la IA no contesta a tiempo y basta con otro intento.
+  Future<void> _reintentar() async {
+    if (_pensando || _conversacion.isEmpty || !_conversacion.last.error) return;
+    setState(() => _conversacion.removeLast());
+    final ultima = _conversacion.lastWhere((b) => b.mensaje.delUsuario).mensaje.texto;
+    await _preguntar(ultima, true);
+  }
+
+  Future<void> _preguntar([String? sugerida, bool repetir = false]) async {
     final pregunta = (sugerida ?? _texto.text).trim();
     if (pregunta.isEmpty || _pensando) return;
-    _texto.clear();
+    if (!repetir) _texto.clear();
     setState(() {
-      _conversacion.add(_Burbuja(MensajeIA.usuario(pregunta)));
+      if (!repetir) _conversacion.add(_Burbuja(MensajeIA.usuario(pregunta)));
       _pensando = true;
     });
     _bajar();
@@ -177,10 +186,16 @@ class _PantallaAsistenteState extends State<PantallaAsistente> {
                                 ],
                               ),
                             ],
-                            for (final b in _conversacion)
+                            for (final (i, b) in _conversacion.indexed)
                               b.mensaje.delUsuario
                                   ? _BurbujaUsuario(texto: b.mensaje.texto)
-                                  : _BurbujaIA(texto: b.mensaje.texto, error: b.error),
+                                  : _BurbujaIA(
+                                      texto: b.mensaje.texto,
+                                      error: b.error,
+                                      // Solo el último error, y no mientras piensa.
+                                      alReintentar:
+                                          b.error && i == _conversacion.length - 1 && !_pensando ? _reintentar : null,
+                                    ),
                             if (_pensando) const _BurbujaIA(texto: 'Pensando…', pensando: true),
                           ],
                         ),
@@ -260,7 +275,8 @@ class _BurbujaIA extends StatelessWidget {
   final String texto;
   final bool error;
   final bool pensando;
-  const _BurbujaIA({required this.texto, this.error = false, this.pensando = false});
+  final VoidCallback? alReintentar;
+  const _BurbujaIA({required this.texto, this.error = false, this.pensando = false, this.alReintentar});
 
   @override
   Widget build(BuildContext context) {
@@ -282,7 +298,19 @@ class _BurbujaIA extends StatelessWidget {
             bottomRight: Radius.circular(18),
           ),
         ),
-        child: SelectableText.rich(TextSpan(children: _conNegritas(texto, base))),
+        child: alReintentar == null
+            ? SelectableText.rich(TextSpan(children: _conNegritas(texto, base)))
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SelectableText.rich(TextSpan(children: _conNegritas(texto, base))),
+                  TextButton.icon(
+                    onPressed: alReintentar,
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: const Text('Reintentar'),
+                  ),
+                ],
+              ),
       ),
     );
   }
