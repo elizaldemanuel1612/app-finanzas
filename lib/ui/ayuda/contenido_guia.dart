@@ -234,6 +234,11 @@ const _temaSalirseDeControl = TemaGuia(
       'una vez; con **Elegir otra categoría** escoges tú de dónde, en la '
       'pantalla **Mover presupuesto**.',
     ),
+    Parrafo(
+      'Aunque nada se haya pasado, en cualquier categoría variable está '
+      '**Mover presupuesto**: pasa lo que no usaste a otra categoría, o trae '
+      'a esta lo que no usó otra.',
+    ),
     Nota(
       tono: TonoNota.info,
       etiqueta: 'SOLO ESTE CICLO',

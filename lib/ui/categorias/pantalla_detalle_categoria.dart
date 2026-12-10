@@ -37,6 +37,8 @@ import '../comun/renglon_app.dart';
 import '../comun/chip_estado.dart';
 import '../comun/aviso.dart';
 import '../comun/tema.dart';
+import '../../domain/presupuesto/mover_presupuesto.dart';
+import 'hoja_mover_presupuesto.dart';
 import 'pantalla_mover_presupuesto.dart';
 import 'pantalla_nueva_categoria.dart';
 
@@ -306,6 +308,35 @@ class _PantallaDetalleCategoriaState extends State<PantallaDetalleCategoria> {
     }
   }
 
+  /// Mover presupuesto cuando el usuario quiera (addendum-v3 §2.5,
+  /// 2026-12-10), no solo cuando la categoría ya se pasó: todas las
+  /// variables activas con su presupuesto del ciclo y lo que llevan.
+  Future<void> _abrirMoverLibre(CategoriaVariable actual) async {
+    final todos = await widget.movimientoRepositorio.listarTodos();
+    final ajustes = await widget.ajustePresupuestoCicloRepositorio.listarPorCiclo(widget.ciclo.id);
+    final activas = await widget.categoriaRepositorio.listarActivas();
+    final gastadoPorCategoria = <String, int>{};
+    for (final m in todos) {
+      if (m.cicloId != widget.ciclo.id || m.estado != EstadoMovimiento.activo) continue;
+      gastadoPorCategoria[m.categoriaId] = (gastadoPorCategoria[m.categoriaId] ?? 0) + m.monto.centavos;
+    }
+    final categorias = <CategoriaParaMover>[
+      for (final c in presupuestosEfectivosParaCiclo(base: activas, ajustesDelCiclo: ajustes))
+        if (c is CategoriaVariable) (categoria: c, gastado: Dinero(gastadoPorCategoria[c.id] ?? 0)),
+    ];
+    if (!mounted) return;
+    final frase = await mostrarHojaMoverPresupuesto(
+      context,
+      actual: actual,
+      categorias: categorias,
+      ciclo: widget.ciclo,
+      ajustePresupuestoCicloRepositorio: widget.ajustePresupuestoCicloRepositorio,
+    );
+    if (frase == null || !mounted) return;
+    await _cargar();
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(frase)));
+  }
+
   Widget _buildContenido(_DatosDetalle datos) {
     final p = ColoresApp.actual;
     final textos = Theme.of(context).textTheme;
@@ -487,6 +518,16 @@ class _PantallaDetalleCategoriaState extends State<PantallaDetalleCategoria> {
           const SizedBox(height: 12),
           Aviso(tono: TonoEstado.atencion, titulo: plan.piezaNumeroASeguir, apoyo: plan.piezaCuantoQueda),
         ],
+        // Solo en el ciclo en curso: los ajustes son de este ciclo.
+        if (datos.categoriaEfectiva case final CategoriaVariable variable when widget.ciclo.contiene(DateTime.now()))
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => _abrirMoverLibre(variable),
+              icon: const Icon(Icons.swap_horiz_rounded),
+              label: const Text('Mover presupuesto'),
+            ),
+          ),
         EncabezadoSeccion(
           titulo: '${movimientos.length} ${movimientos.length == 1 ? 'gasto' : 'gastos'}',
           dato: 'Este ciclo',

@@ -89,4 +89,97 @@ void main() {
     expect(find.text('Cúbrelo con Auto'), findsNothing, reason: 'ya quedó cubierto');
     expect(find.textContaining('Listo, moviste'), findsOneWidget);
   });
+
+  testWidgets('lo que no usó Tenis pasa a Salidas aunque nadie se haya pasado (2026-12-10)', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final hoy = DateTime.now();
+    final ciclo = _calculadora.calcularPara(hoy);
+    final tenis = _var('Tenis', 200);
+    final salidas = _var('Salidas', 1000);
+    final ajustes = AjustePresupuestoCicloRepositorioMemoria();
+    await tester.pumpWidget(MaterialApp(
+      home: PantallaDetalleCategoria(
+        categoria: tenis,
+        ciclo: ciclo,
+        avanceCiclo: 0.5,
+        categoriaRepositorio: CategoriaRepositorioMemoria([tenis, salidas]),
+        // Tenis siempre se gasta: el pronóstico no le ve sobrante.
+        movimientoRepositorio: MovimientoRepositorioMemoria([
+          for (final dias in [35, 65, 95, 125]) _gasto('Tenis', 200, hoy.subtract(Duration(days: dias))),
+          _gasto('Salidas', 300, hoy),
+        ]),
+        reglasAprendidasRepositorio: ReglasAprendidasRepositorioMemoria(),
+        ajustePresupuestoCicloRepositorio: ajustes,
+        cicloRepositorio: CicloRepositorioMemoria(),
+        perfil: _perfil,
+        documentos: Directory.systemTemp,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Mover presupuesto'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(r'A Tenis le quedan $200 sin gastar'), findsOneWidget);
+    await tester.tap(find.textContaining('Salidas').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mover'));
+    await tester.pumpAndSettle();
+
+    expect([for (final a in ajustes.items) (a.categoriaId, a.deltaCentavos)], [
+      ('Tenis', const Dinero.pesos(-200)),
+      ('Salidas', const Dinero.pesos(200)),
+    ]);
+    expect(find.textContaining(r'Listo, pasaste $200 de Tenis a Salidas'), findsOneWidget);
+    expect(find.text('Te quedan'), findsOneWidget);
+  });
+
+  testWidgets('también trae a esta categoría lo que no usó otra', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    final hoy = DateTime.now();
+    final ciclo = _calculadora.calcularPara(hoy);
+    final tenis = _var('Tenis', 200);
+    final salidas = _var('Salidas', 1000);
+    final ajustes = AjustePresupuestoCicloRepositorioMemoria();
+    await tester.pumpWidget(MaterialApp(
+      home: PantallaDetalleCategoria(
+        categoria: salidas,
+        ciclo: ciclo,
+        avanceCiclo: 0.5,
+        categoriaRepositorio: CategoriaRepositorioMemoria([tenis, salidas]),
+        movimientoRepositorio: MovimientoRepositorioMemoria([_gasto('Tenis', 50, hoy)]),
+        reglasAprendidasRepositorio: ReglasAprendidasRepositorioMemoria(),
+        ajustePresupuestoCicloRepositorio: ajustes,
+        cicloRepositorio: CicloRepositorioMemoria(),
+        perfil: _perfil,
+        documentos: Directory.systemTemp,
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Mover presupuesto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('De otra a Salidas'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining(r'Tenis · $150'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '200');
+    await tester.tap(find.text('Mover'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(r'solo le quedan $150.00'), findsOneWidget);
+    expect(ajustes.items, isEmpty);
+
+    await tester.enterText(find.byType(TextField), '150');
+    await tester.tap(find.text('Mover'));
+    await tester.pumpAndSettle();
+    expect([for (final a in ajustes.items) (a.categoriaId, a.deltaCentavos)], [
+      ('Tenis', const Dinero.pesos(-150)),
+      ('Salidas', const Dinero.pesos(150)),
+    ]);
+  });
 }
