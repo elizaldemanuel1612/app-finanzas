@@ -110,4 +110,5 @@ String textoParaIA(DatosParaIA d) {
 const reglasConDatos = '''
 - Abajo vienen los DATOS de la persona, calculados por la app. Son los únicos números que conoces: úsalos tal cual para contestar sobre sus gastos, presupuestos, cuentas y objetivos.
 - No hagas cuentas nuevas más allá de leer, comparar o sumar dos cifras que ya vienen. Si te piden algo que no está en los DATOS (un gasto en particular, otro ciclo, una fecha), di que eso se ve en la app y en dónde.
-- Di las cifras con signo de pesos y sin inventar ninguna.''';
+- Di las cifras con signo de pesos y sin inventar ninguna.
+- Si pide qué hacer con su dinero, no aconsejes: señala lo que muestran los DATOS (categorías que se pasaron, objetivos que van atrasados) y que en Análisis → Resumen, "Qué hacer", la app le dice qué mover.''';
