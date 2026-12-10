@@ -401,8 +401,9 @@ void main() {
       expect((compra.yaEnDeuda, compra.falta), (true, const Dinero.pesos(8000)));
       expect(porPagarAMeses(tarjeta, gastos, hoy: DateTime(2026, 11, 29)), const Dinero.pesos(8000));
       // El corte del 5 de noviembre no pide lo que vence después: de los
-      // 20,000, 8,000 son mensualidades por venir.
-      expect(pagoDeTarjeta(tarjeta, gastos, const [], hoy: DateTime(2026, 11, 29))!.monto, const Dinero.pesos(12000));
+      // 20,000, 8,000 son mensualidades por venir (antes de su fecha de pago:
+      // después, ese corte ya se cerró).
+      expect(pagoDeTarjeta(tarjeta, gastos, const [], hoy: DateTime(2026, 11, 24))!.monto, const Dinero.pesos(12000));
       // Tras el corte del 5 de diciembre, su mensualidad ya entra al pago.
       expect(pagoDeTarjeta(tarjeta, gastos, const [], hoy: DateTime(2026, 12, 6))!.monto, const Dinero.pesos(13000));
     });

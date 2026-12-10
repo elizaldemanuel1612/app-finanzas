@@ -15,9 +15,6 @@ enum EstadoPagoTarjeta {
 
   /// Falta pagar y la fecha no ha pasado (o es hoy).
   porPagar,
-
-  /// Pasó la fecha y aún se debe algo del corte (solo con saldo).
-  vencido,
 }
 
 /// El pago que toca de una tarjeta.
@@ -29,7 +26,8 @@ final class PagoTarjeta {
   final DateTime fechaPago;
   final DateTime proximoCorte;
 
-  /// Lo que hay que pagar para no generar intereses. Si la tarjeta no lleva
+  /// Lo que hay que pagar para no generar intereses; cero en cuanto pasa la
+  /// fecha de pago (ese corte ya se cerró). Si la tarjeta no lleva
   /// saldo, es lo gastado en el periodo menos lo abonado: una referencia
   /// ([esReferencia]).
   final Dinero monto;
@@ -47,7 +45,8 @@ final class PagoTarjeta {
   final bool esReferencia;
   final EstadoPagoTarjeta estado;
 
-  /// Días de hoy a [fechaPago]: 0 si vence hoy, negativo si ya pasó.
+  /// Días de hoy a [fechaPago]: 0 si vence hoy, negativo si ya pasó (y
+  /// entonces no hay nada pendiente: [estado] es [EstadoPagoTarjeta.sinPendiente]).
   final int diasParaPagar;
 
   /// Ya se pagó algo desde el corte y aun así queda pendiente: casi siempre
@@ -132,10 +131,12 @@ PagoTarjeta? pagoDeTarjeta(
     // bajaron la deuda.
     final despues = suma((f) => !f.isBefore(finDelCorte) && !f.isBefore(cuenta.fechaSaldoInicial));
     final pendiente = deuda - despues;
-    monto = pendiente.esPositivo ? pendiente : const Dinero.cero();
-    estado = !monto.esPositivo
-        ? EstadoPagoTarjeta.sinPendiente
-        : (dias < 0 ? EstadoPagoTarjeta.vencido : EstadoPagoTarjeta.porPagar);
+    // Pasada la fecha de pago, ese corte ya se cerró (2026-12-10): lo que
+    // haya quedado sigue en lo que se debe y entra al corte siguiente, pero
+    // no se sigue avisando. Casi siempre es una diferencia con el banco que
+    // ya no se puede cuadrar sin descuadrar la deuda.
+    monto = pendiente.esPositivo && dias >= 0 ? pendiente : const Dinero.cero();
+    estado = monto.esPositivo ? EstadoPagoTarjeta.porPagar : EstadoPagoTarjeta.sinPendiente;
   } else {
     final inicioPeriodo = corteAnterior.add(const Duration(days: 1));
     gastadoPeriodo = suma((f) => !f.isBefore(inicioPeriodo) && f.isBefore(finDelCorte));
@@ -185,8 +186,8 @@ Dinero _entradas(Cuenta cuenta, List<MovimientoCuenta> movimientosCuenta, {requi
 ({Dinero monto, bool entra})? ajusteParaCuadrarCorte(PagoTarjeta pago) =>
     pago.esReferencia || !pago.monto.esPositivo ? null : (monto: pago.monto, entra: true);
 
-/// El aviso de Inicio: el pago más urgente que esté vencido o venza en los
-/// próximos [dias] días, de las tarjetas activas. `null` si no hay.
+/// El aviso de Inicio: el pago más urgente que venza hoy o en los próximos
+/// [dias] días, de las tarjetas activas. `null` si no hay.
 PagoTarjeta? pagoMasUrgente(
   List<Cuenta> cuentas,
   List<Movimiento> gastos,

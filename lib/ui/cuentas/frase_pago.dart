@@ -16,8 +16,9 @@ import '../comun/formato_fecha.dart';
       tono: TonoEstado.exito,
     );
   }
+  // Pasada la fecha ya no hay pendiente (2026-12-10): aquí solo llega con
+  // días por delante o el mismo día.
   final titulo = switch (p.diasParaPagar) {
-    < 0 => 'Se pasó la fecha de pago de $nombre',
     0 => 'Hoy vence el pago de $nombre',
     1 => 'Mañana vence el pago de $nombre',
     _ => 'Paga $nombre antes del ${fechaCorta(p.fechaPago)}',
@@ -33,17 +34,12 @@ import '../comun/formato_fecha.dart';
           ? 'Ya pagaste ${enPesos(p.pagadoDesdeCorte)} desde el corte del $corte y aquí faltan $monto. '
               'Si el banco te pedía menos, quita la diferencia.'
           : 'Para no pagar intereses: $monto (corte del $corte).';
-  final tono = p.diasParaPagar < 0
-      ? TonoEstado.peligro
-      : p.diasParaPagar <= 7
-          ? TonoEstado.atencion
-          : TonoEstado.neutro;
+  final tono = p.diasParaPagar <= 7 ? TonoEstado.atencion : TonoEstado.neutro;
   return (titulo: titulo, apoyo: apoyo, tono: tono);
 }
 
 /// Una línea para la lista de cuentas.
 String lineaDePago(PagoTarjeta p) => switch (p.estado) {
       EstadoPagoTarjeta.sinPendiente => 'Corta el ${fechaCorta(p.proximoCorte)}',
-      EstadoPagoTarjeta.vencido => 'Pago vencido el ${fechaCorta(p.fechaPago)}',
       EstadoPagoTarjeta.porPagar => 'Paga antes del ${fechaCorta(p.fechaPago)}',
     };

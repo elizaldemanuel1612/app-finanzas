@@ -1,5 +1,6 @@
 import 'package:app_finanzas/core/money.dart';
 import 'package:app_finanzas/domain/cuentas/fechas_tarjeta.dart';
+import 'package:app_finanzas/domain/cuentas/saldos.dart';
 import 'package:app_finanzas/domain/modelos/cuenta.dart';
 import 'package:app_finanzas/domain/modelos/estado_movimiento.dart';
 import 'package:app_finanzas/domain/modelos/movimiento.dart';
@@ -103,16 +104,20 @@ void main() {
       expect(p.diasParaPagar, 15);
     });
 
-    test('pagado por completo no queda pendiente; sin pagar y pasada la fecha, vencido', () {
+    test('pagado por completo no queda pendiente; pasada la fecha, el corte se cierra (2026-12-10)', () {
       final gastos = [_gasto(1000, DateTime(2026, 11, 1)), _gasto(300, DateTime(2026, 11, 8))];
       final pagado = pagoDeTarjeta(_tarjeta(), gastos, [_pago(1000, DateTime(2026, 11, 9))], hoy: DateTime(2026, 11, 10))!;
       expect(pagado.monto, const Dinero.cero());
       expect(pagado.estado, EstadoPagoTarjeta.sinPendiente);
 
-      final vencido = pagoDeTarjeta(_tarjeta(), gastos, [], hoy: DateTime(2026, 11, 27))!;
-      expect(vencido.monto, Dinero.pesos(1000));
-      expect(vencido.estado, EstadoPagoTarjeta.vencido);
-      expect(vencido.diasParaPagar, -2);
+      final elDia = pagoDeTarjeta(_tarjeta(), gastos, [], hoy: DateTime(2026, 11, 25))!;
+      expect((elDia.monto, elDia.estado, elDia.diasParaPagar), (Dinero.pesos(1000), EstadoPagoTarjeta.porPagar, 0));
+
+      // Al día siguiente ya no avisa, se haya pagado o no: lo que quedó sigue
+      // en lo que se debe y entra al corte siguiente.
+      final pasada = pagoDeTarjeta(_tarjeta(), gastos, [], hoy: DateTime(2026, 11, 26))!;
+      expect((pasada.monto, pasada.estado, pasada.diasParaPagar), (const Dinero.cero(), EstadoPagoTarjeta.sinPendiente, -1));
+      expect(deudaDe(_tarjeta(), gastos, []), Dinero.pesos(1300));
     });
 
     test('sin saldo: lo gastado en el periodo como referencia; pasada la fecha ya no avisa', () {
@@ -182,11 +187,11 @@ void main() {
         _tarjeta(),
         gastos,
         [_pago(540, DateTime(2026, 11, 9)), _transferencia(400, DateTime(2026, 11, 20))],
-        hoy: DateTime(2026, 11, 27),
+        hoy: DateTime(2026, 11, 24),
       )!;
       expect(p.pagadoDesdeCorte, Dinero.pesos(940));
       expect(p.monto, Dinero.pesos(60));
-      expect(p.estado, EstadoPagoTarjeta.vencido);
+      expect(p.estado, EstadoPagoTarjeta.porPagar);
       expect(p.pagoIncompleto, isTrue);
       expect(ajusteParaCuadrarCorte(p), (monto: Dinero.pesos(60), entra: true));
 
@@ -194,7 +199,7 @@ void main() {
       final ajuste = MovimientoCuenta(
         clientId: 'cuadre',
         cuentaId: 'platino',
-        fecha: DateTime(2026, 11, 27),
+        fecha: DateTime(2026, 11, 24),
         monto: Dinero.pesos(60),
         tipo: TipoMovimientoCuenta.ajuste,
         entra: true,
@@ -203,14 +208,29 @@ void main() {
         _tarjeta(),
         gastos,
         [_pago(540, DateTime(2026, 11, 9)), _transferencia(400, DateTime(2026, 11, 20)), ajuste],
-        hoy: DateTime(2026, 11, 27),
+        hoy: DateTime(2026, 11, 24),
       )!;
       expect((despues.monto, despues.estado, despues.pagoIncompleto), (const Dinero.cero(), EstadoPagoTarjeta.sinPendiente, false));
       expect(ajusteParaCuadrarCorte(despues), isNull);
+
+      // Sin el ajuste, al día siguiente de la fecha de pago la diferencia deja
+      // de avisarse (2026-12-10): no se queda atorada hasta el próximo corte.
+      final pasada = pagoDeTarjeta(
+        _tarjeta(),
+        gastos,
+        [_pago(540, DateTime(2026, 11, 9)), _transferencia(400, DateTime(2026, 11, 20))],
+        hoy: DateTime(2026, 11, 26),
+      )!;
+      expect((pasada.estado, pasada.pagoIncompleto), (EstadoPagoTarjeta.sinPendiente, false));
+      expect(
+        pagoMasUrgente([_tarjeta()], gastos, [_pago(540, DateTime(2026, 11, 9)), _transferencia(400, DateTime(2026, 11, 20))],
+            hoy: DateTime(2026, 11, 26)),
+        isNull,
+      );
     });
 
     test('sin pagar nada no es un pago incompleto; sin saldo no hay ajuste', () {
-      final sinPagar = pagoDeTarjeta(_tarjeta(), gastos, [], hoy: DateTime(2026, 11, 27))!;
+      final sinPagar = pagoDeTarjeta(_tarjeta(), gastos, [], hoy: DateTime(2026, 11, 24))!;
       expect(sinPagar.pagoIncompleto, isFalse);
       expect(ajusteParaCuadrarCorte(sinPagar), isNotNull, reason: 'el ajuste se puede ofrecer igual');
       final referencia = pagoDeTarjeta(_tarjeta(conSaldo: false), gastos, [_pago(100, DateTime(2026, 11, 9))], hoy: DateTime(2026, 11, 10))!;
@@ -220,7 +240,7 @@ void main() {
     });
   });
 
-  test('el más urgente: vencido o dentro de 7 días, de las activas', () {
+  test('el más urgente: dentro de 7 días, de las activas; pasada su fecha ya no', () {
     final gastos = [
       _gasto(1000, DateTime(2026, 11, 1)),
       _gasto(500, DateTime(2026, 11, 1), cuenta: 'oro'),
@@ -234,7 +254,9 @@ void main() {
     ];
     expect(pagoMasUrgente(cuentas, gastos, [], hoy: DateTime(2026, 11, 10)), isNull);
     expect(pagoMasUrgente(cuentas, gastos, [], hoy: DateTime(2026, 11, 15))!.cuenta.id, 'oro');
-    expect(pagoMasUrgente(cuentas, gastos, [], hoy: DateTime(2026, 11, 22))!.cuenta.id, 'oro');
+    expect(pagoMasUrgente(cuentas, gastos, [], hoy: DateTime(2026, 11, 20))!.cuenta.id, 'oro');
+    expect(pagoMasUrgente(cuentas, gastos, [], hoy: DateTime(2026, 11, 22))!.cuenta.id, 'platino');
+    expect(pagoMasUrgente(cuentas, gastos, [], hoy: DateTime(2026, 11, 26)), isNull);
   });
 
   test('corte y pago van y vuelven en JSON y se quitan al dejar de ser crédito', () {
