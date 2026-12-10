@@ -148,6 +148,45 @@ void main() {
         expect(pedidos, hasLength(2));
       });
 
+      test('si se queda callado, va directo a otro modelo sin volver a esperarlo (2026-12-10)', () async {
+        final pedidos = <String>[];
+        final g = ClienteGemini('k',
+            modelo: 'gemini-3.8-flash',
+            espera: Duration.zero,
+            limite: const Duration(milliseconds: 20),
+            cliente: MockClient((r) async {
+          pedidos.add(r.url.path.split('/').last);
+          if (r.method == 'GET') {
+            return _json({
+              'models': [
+                for (final m in ['gemini-3.8-flash', 'gemini-3.5-flash'])
+                  {'name': 'models/$m', 'supportedGenerationMethods': ['generateContent']},
+              ],
+            });
+          }
+          if (r.url.path.contains('3.8')) await Future<void>.delayed(const Duration(milliseconds: 200));
+          return _json(respuesta('desde 3.5'));
+        }));
+        expect(await g.responder(sistema: 's', mensajes: const [MensajeIA.usuario('a')]), 'desde 3.5');
+        expect(pedidos, ['gemini-3.8-flash:generateContent', 'models', 'gemini-3.5-flash:generateContent']);
+      });
+
+      test('si ninguno contesta a tiempo, lo dice', () async {
+        final g = ClienteGemini('k',
+            modelo: 'gemini-3.8-flash',
+            espera: Duration.zero,
+            limite: const Duration(milliseconds: 20),
+            cliente: MockClient((r) async {
+          if (r.method == 'GET') return _json({'models': []});
+          await Future<void>.delayed(const Duration(milliseconds: 200));
+          return _json(respuesta('tarde'));
+        }));
+        await expectLater(
+          g.responder(sistema: 's', mensajes: const [MensajeIA.usuario('a')]),
+          throwsA(isA<ErrorIA>().having((e) => e.mensaje, 'mensaje', contains('tardó demasiado'))),
+        );
+      });
+
       test('si sigue saturado, prueba otro flash estable y lo recuerda', () async {
         final pedidos = <String>[];
         Future<http.Response> responde(http.Request r) async {
