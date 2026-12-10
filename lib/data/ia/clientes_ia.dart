@@ -23,7 +23,15 @@ final class ErrorIA implements Exception {
 
   /// El modelo está saturado o llegó a su límite: con otro modelo puede
   /// salir (los límites de la clave gratis son por modelo).
-  bool get saturado => codigo == 429 || (codigo ?? 0) >= 500;
+  bool get saturado => codigo == 429 || (codigo ?? 0) >= 500 || tardo;
+
+  /// No contestó a tiempo (2026-12-10): con la clave gratis, un modelo
+  /// saturado a veces no da 503, solo se queda callado. Se trata como
+  /// saturado, pero sin volver a esperar al mismo modelo.
+  bool get tardo => codigo == codigoTardo;
+
+  /// El código con que se marca que no contestó a tiempo (el 408 de HTTP).
+  static const codigoTardo = 408;
   @override
   String toString() => mensaje;
 }
@@ -45,7 +53,11 @@ abstract base class ClienteApi implements ClienteIA {
   final String clave;
   final String? modelo;
   final http.Client _http;
-  ClienteApi(this.clave, {this.modelo, http.Client? cliente}) : _http = cliente ?? http.Client();
+
+  /// Cuánto esperar cada respuesta antes de darla por perdida.
+  final Duration limite;
+  ClienteApi(this.clave, {this.modelo, http.Client? cliente, this.limite = const Duration(seconds: 30)})
+      : _http = cliente ?? http.Client();
 
   /// Los ids de modelos que la clave puede usar; también sirve para probar
   /// que la clave funciona.
@@ -69,9 +81,9 @@ abstract base class ClienteApi implements ClienteIA {
   Future<Map<String, dynamic>> _enviar(ProveedorIA p, Future<http.Response> Function() peticion) async {
     final http.Response r;
     try {
-      r = await peticion().timeout(const Duration(seconds: 40));
+      r = await peticion().timeout(limite);
     } on TimeoutException {
-      throw const ErrorIA('Tu IA tardó demasiado en responder. Intenta de nuevo.');
+      throw const ErrorIA('Tu IA tardó demasiado en responder. Intenta de nuevo.', codigo: ErrorIA.codigoTardo);
     } catch (_) {
       throw const ErrorIA('No hay conexión con tu IA. Revisa tu internet.');
     }
@@ -89,7 +101,7 @@ abstract base class ClienteApi implements ClienteIA {
 final class ClienteGemini extends ClienteApi {
   /// Cuánto esperar antes de reintentar un modelo saturado.
   final Duration espera;
-  ClienteGemini(super.clave, {super.modelo, super.cliente, this.espera = const Duration(milliseconds: 1200)});
+  ClienteGemini(super.clave, {super.modelo, super.cliente, super.limite, this.espera = const Duration(milliseconds: 1200)});
 
   /// El modelo de respaldo que funcionó, por clave y modelo elegido, y
   /// cuándo: durante media hora se usa directo en vez del saturado.
@@ -180,13 +192,16 @@ final class ClienteGemini extends ClienteApi {
       if (!e.saturado) rethrow;
       ultimo = e;
     }
-    // Saturado: una vez más tras una pausa y, si no, con otro modelo.
-    await Future<void>.delayed(espera);
-    try {
-      return await _responderCon(elegido, sistema, mensajes, maxTokens, json);
-    } on ErrorIA catch (e) {
-      if (!e.saturado) rethrow;
-      ultimo = e;
+    // Saturado: una vez más tras una pausa y, si no, con otro modelo. Si
+    // se quedó callado, directo a otro: esperarlo de nuevo sería otro tanto.
+    if (!ultimo.tardo) {
+      await Future<void>.delayed(espera);
+      try {
+        return await _responderCon(elegido, sistema, mensajes, maxTokens, json);
+      } on ErrorIA catch (e) {
+        if (!e.saturado) rethrow;
+        ultimo = e;
+      }
     }
     final List<String> respaldos;
     try {
