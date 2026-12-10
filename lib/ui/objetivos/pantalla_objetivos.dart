@@ -10,6 +10,7 @@ import '../../domain/cuentas/saldos.dart';
 import '../../domain/modelos/cuenta.dart';
 import '../../domain/modelos/objetivo.dart';
 import '../../domain/modelos/perfil.dart';
+import '../../domain/objetivos/plan_de_ahorro.dart';
 import '../../domain/objetivos/progreso_objetivos.dart';
 import '../../domain/presupuesto/meta_base.dart';
 import '../analisis/graficas_analisis.dart';
@@ -26,42 +27,56 @@ import '../comun/tarjeta_app.dart';
 import '../comun/tema.dart';
 import 'pantalla_editar_objetivo.dart';
 
-/// "3 ciclos", "1 ciclo".
-String _ciclos(int n) => '$n ${n == 1 ? 'ciclo' : 'ciclos'}';
+/// "15 feb", o "15 feb 2027" si no es de este año.
+String _fecha(DateTime f, DateTime hoy) => f.year == hoy.year ? fechaCorta(f) : '${fechaCorta(f)} ${f.year}';
 
-/// Qué significa el avance para el usuario, en una frase (regla #23).
-String fraseDeObjetivo(ProgresoObjetivo p) {
-  final alRitmo = p.ciclosAlRitmoActual;
-  switch (p.estado) {
-    case EstadoObjetivo.logrado:
-      return '¡Lo lograste! Ya está completo.';
-    case EstadoObjetivo.vencido:
-      return 'La fecha ya pasó y faltan ${p.falta.formateado()}. Ponle una fecha nueva.';
-    case EstadoObjetivo.sinFecha:
-      return alRitmo == null
-          ? 'Faltan ${p.falta.formateado()}.'
-          : 'Faltan ${p.falta.formateado()}: con lo que apartas por ciclo llegarías en ${_ciclos(alRitmo)}.';
-    case EstadoObjetivo.enCamino:
-      // Repartido por los días de cada ciclo hasta la fecha (spec §7.3.3):
-      // si la fecha cae a 4 días de un corte, ese ciclo pide poco.
-      final fecha = p.objetivo.fechaLimite!;
-      final r = p.reparto;
-      final anio = fecha.year == r.first.ciclo.fechaInicio.year ? '' : ' ${fecha.year}';
-      final cuando = 'Para el ${fechaCorta(fecha)}$anio';
-      final este = '${enPesos(r.first.monto)} en este ciclo';
-      final base = switch (r.length) {
-        1 => '$cuando: aparta $este.',
-        2 => '$cuando: aparta $este y ${enPesos(r[1].monto)} en el siguiente.',
-        _ => '$cuando: aparta $este y unos '
-            '${enPesos(r.skip(1).map((t) => t.monto).reduce((a, b) => a.centavos >= b.centavos ? a : b))} '
-            'en cada uno de los ${r.length - 1} siguientes.',
-      };
-      return switch (p.alcanzaATiempo) {
-        null => base,
-        true => '$base Con lo que apartas hoy, llegas a tiempo.',
-        false => '$base Con lo que apartas hoy llegarías en ${_ciclos(alRitmo!)}.',
-      };
+/// Cuánto le toca este ciclo y el siguiente según el plan.
+String _aporte(PlanDeObjetivo x, PlanDeAhorro plan) {
+  final este = x.esteCiclo;
+  final siguiente = x.siguienteCiclo;
+  final primero = plan.esteCiclo.aportes.firstOrNull?.objetivoId;
+  final antes = primero == null
+      ? null
+      : plan.orden.firstWhere((o) => o.objetivo.id == primero).objetivo.nombre;
+  final porque = antes == null ? '' : ' (primero va $antes)';
+  if (este.esPositivo && siguiente.esPositivo) {
+    return 'Este ciclo: ${enPesos(este)} aquí; el siguiente, ${enPesos(siguiente)}.';
   }
+  if (este.esPositivo) return 'Este ciclo: ${enPesos(este)} aquí.';
+  if (siguiente.esPositivo) return 'Este ciclo nada todavía$porque; el siguiente, ${enPesos(siguiente)}.';
+  return 'Este ciclo y el siguiente nada todavía$porque.';
+}
+
+/// Qué significa el avance para el usuario, en una frase (regla #23). Con
+/// [plan] (spec-app-finanzas-v2.md §7.3.3, 2026-12-10): cuánto le toca de lo
+/// que apartas y cuándo llega, contando a los demás objetivos.
+String fraseDeObjetivo(ProgresoObjetivo p, {PlanDeAhorro? plan, DateTime? hoy}) {
+  final ahora = hoy ?? DateTime.now();
+  final x = plan?.porObjetivo[p.objetivo.id];
+  final fecha = p.objetivo.fechaLimite;
+  final falta = 'faltan ${enPesos(p.falta)}';
+  if (p.estado == EstadoObjetivo.logrado) return '¡Lo lograste! Ya está completo.';
+  if (x == null || plan == null) {
+    return switch (p.estado) {
+      EstadoObjetivo.vencido => 'La fecha ya pasó y $falta. Ponle una fecha nueva.',
+      EstadoObjetivo.enCamino => 'Para el ${_fecha(fecha!, ahora)} te $falta.',
+      _ => 'Te $falta.',
+    };
+  }
+  final aporte = _aporte(x, plan);
+  final llegada = x.llegada;
+  final cuando = llegada == null ? null : _fecha(llegada, ahora);
+  return switch (p.estado) {
+    EstadoObjetivo.vencido => 'La fecha ya pasó y $falta. $aporte '
+        '${cuando == null ? 'A este ritmo tardarías más de 20 años' : 'Con tu plan llegarías el $cuando'}; '
+        'ponle una fecha nueva.',
+    EstadoObjetivo.enCamino => x.aTiempo == true
+        ? '$aporte Llegas el $cuando, a tiempo.'
+        : '$aporte ${cuando == null ? 'A este ritmo tardarías más de 20 años' : 'Llegarías el $cuando'}; '
+            'tu fecha es el ${_fecha(fecha!, ahora)}.',
+    _ => 'Te $falta. $aporte '
+        '${cuando == null ? 'A este ritmo tardarías más de 20 años.' : 'Llegarías el $cuando.'}',
+  };
 }
 
 /// Objetivos de ahorro (spec-app-finanzas-v2.md §7.3.3): para qué se
@@ -81,9 +96,15 @@ class PantallaObjetivos extends StatefulWidget {
   /// Dentro de la pestaña Patrimonio, sin barra ni botón flotante propios.
   final bool embebida;
 
+  /// Abre la meta de apartado ("Apartar más" del plan); al volver, el
+  /// perfil nuevo llega por [perfil] y el plan se recalcula. Sin él, el
+  /// plan no ofrece el botón.
+  final Future<void> Function()? alIrAMeta;
+
   const PantallaObjetivos({
     super.key,
     this.embebida = false,
+    this.alIrAMeta,
     required this.perfil,
     required this.objetivoRepositorio,
     required this.cuentaRepositorio,
@@ -98,9 +119,16 @@ class PantallaObjetivos extends StatefulWidget {
 
 class _PantallaObjetivosState extends State<PantallaObjetivos> {
   List<ProgresoObjetivo>? _progreso;
+  PlanDeAhorro? _plan;
   List<Objetivo> _archivados = const [];
   Map<String, Cuenta> _cuentas = const {};
   _VistaObjetivos? _vista;
+
+  @override
+  void didUpdateWidget(PantallaObjetivos anterior) {
+    super.didUpdateWidget(anterior);
+    if (anterior.perfil != widget.perfil) _cargar();
+  }
 
   @override
   void initState() {
@@ -115,22 +143,30 @@ class _PantallaObjetivosState extends State<PantallaObjetivos> {
     final gastos = await widget.movimientoRepositorio.listarTodos();
     final abonos = await widget.movimientoCuentaRepositorio.listarTodos();
     final categorias = await widget.categoriaRepositorio.listarTodas();
+    final hoy = DateTime.now();
     final progreso = calcularProgresoObjetivos(
       objetivos: objetivos,
       saldoPorCuenta: {
         for (final c in cuentas)
           if (c.tipo == TipoCuenta.ahorro) c.id: ?saldoDe(c, gastos, abonos),
       },
-      hoy: DateTime.now(),
-      calculadora: widget.perfil.calculadoraCiclo,
+      hoy: hoy,
+    );
+    // Lo que se aparta por ciclo, la meta de siempre sin extras, es una sola
+    // bolsa para todos (spec §7.3.3, 2026-12-10).
+    final plan = calcularPlanDeAhorro(
+      progreso: progreso,
       apartadoPorCiclo: calcularMetaBase(
         perfil: widget.perfil,
         categorias: [for (final c in categorias) if (c.activa) c],
       ),
+      hoy: hoy,
+      calculadora: widget.perfil.calculadoraCiclo,
     );
     if (!mounted) return;
     setState(() {
       _progreso = progreso;
+      _plan = plan;
       _archivados = [for (final o in objetivos) if (!o.activo) o];
       _cuentas = {for (final c in cuentas) c.id: c};
     });
@@ -172,6 +208,7 @@ class _PantallaObjetivosState extends State<PantallaObjetivos> {
     final progreso = _progreso;
     final p = ColoresApp.actual;
     final textos = Theme.of(context).textTheme;
+    final plan = _plan;
     final grupos = progreso == null ? null : agruparObjetivos(progreso);
     final vencido = grupos?.porCumplir.where((x) => x.estado == EstadoObjetivo.vencido).firstOrNull;
     // Sin elegir: lo que falta; si no falta nada, lo logrado.
@@ -190,6 +227,7 @@ class _PantallaObjetivosState extends State<PantallaObjetivos> {
       final cuenta = _cuentas[x.objetivo.cuentaId];
       return _TarjetaObjetivo(
         progreso: x,
+        plan: plan,
         cuenta: cuenta,
         nombreDeCuenta: cuenta == null ? null : nombreConCuenta(cuenta, _cuentas.values.toList()),
         alTocar: () => _editar(x.objetivo),
@@ -234,7 +272,15 @@ class _PantallaObjetivosState extends State<PantallaObjetivos> {
                 Center(child: ElevatedButton(onPressed: _editar, child: const Text('Crear objetivo'))),
               ] else ...[
                 if (progreso.isNotEmpty) ...[
-                  _Resumen(porCumplir: grupos!.porCumplir, logrados: grupos.logrados),
+                  _Resumen(
+                    porCumplir: grupos!.porCumplir,
+                    logrados: grupos.logrados,
+                    plan: plan,
+                    alIrAMeta: widget.alIrAMeta,
+                    alCambiarFecha: plan?.primeroQueSeAtrasa == null
+                        ? null
+                        : () => _editar(plan!.primeroQueSeAtrasa!.objetivo),
+                  ),
                   const SizedBox(height: 12),
                 ],
                 SingleChildScrollView(
@@ -315,6 +361,7 @@ class _PantallaObjetivosState extends State<PantallaObjetivos> {
 /// la frase de qué hacer.
 class _TarjetaObjetivo extends StatelessWidget {
   final ProgresoObjetivo progreso;
+  final PlanDeAhorro? plan;
   final Cuenta? cuenta;
 
   /// "Viaje · BBVA débito" si la cuenta es un apartado (spec §7.3.5).
@@ -326,6 +373,7 @@ class _TarjetaObjetivo extends StatelessWidget {
 
   const _TarjetaObjetivo({
     required this.progreso,
+    required this.plan,
     required this.cuenta,
     required this.alTocar,
     this.nombreDeCuenta,
@@ -341,9 +389,11 @@ class _TarjetaObjetivo extends StatelessWidget {
       EstadoObjetivo.logrado => const ChipEstado(tono: TonoEstado.exito, texto: 'Logrado'),
       EstadoObjetivo.vencido => const ChipEstado(tono: TonoEstado.atencion, texto: 'Pasó la fecha'),
       EstadoObjetivo.sinFecha => const ChipEstado(tono: TonoEstado.neutro, texto: 'Sin fecha'),
-      EstadoObjetivo.enCamino => x.alcanzaATiempo == false
-          ? const ChipEstado(tono: TonoEstado.atencion, texto: 'Vas lento')
-          : const ChipEstado(tono: TonoEstado.exito, texto: 'A tiempo'),
+      EstadoObjetivo.enCamino => switch (plan?.porObjetivo[x.objetivo.id]?.aTiempo) {
+          true => const ChipEstado(tono: TonoEstado.exito, texto: 'A tiempo'),
+          false => const ChipEstado(tono: TonoEstado.atencion, texto: 'Se atrasa'),
+          null => const ChipEstado(tono: TonoEstado.neutro, texto: 'Con fecha'),
+        },
     };
     final color = switch (chip.tono) {
       TonoEstado.exito => p.exito,
@@ -355,7 +405,7 @@ class _TarjetaObjetivo extends StatelessWidget {
       child: TarjetaApp(
         onTap: alTocar,
         etiquetaSemantica: '${x.objetivo.nombre}: ${chip.texto}. Llevas ${x.llevas.formateado()} '
-            'de ${x.objetivo.monto.formateado()}. ${fraseDeObjetivo(x)}',
+            'de ${x.objetivo.monto.formateado()}. ${fraseDeObjetivo(x, plan: plan)}',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -394,7 +444,7 @@ class _TarjetaObjetivo extends StatelessWidget {
             const SizedBox(height: 8),
             BarraProporcion(valor: x.avance, color: color, alto: 8),
             const SizedBox(height: 8),
-            Text(fraseDeObjetivo(x), style: textos.etiqueta),
+            Text(fraseDeObjetivo(x, plan: plan), style: textos.etiqueta),
             if (alArchivar != null)
               Align(
                 alignment: Alignment.centerLeft,
@@ -413,13 +463,26 @@ class _TarjetaObjetivo extends StatelessWidget {
 
 enum _VistaObjetivos { porCumplir, logrados, archivados }
 
-/// Lo de arriba: cuánto falta en lo que no se ha cumplido y cuánto pide
-/// este ciclo para ir a tiempo; si ya no falta nada, lo logrado.
+/// Lo de arriba: cuánto falta en lo que no se ha cumplido y el plan de
+/// ahorro (spec §7.3.3, 2026-12-10): a qué objetivo va lo que apartas este
+/// ciclo y el siguiente, y si así llegas a todo. Si ya no falta nada, lo
+/// logrado.
 class _Resumen extends StatelessWidget {
   final List<ProgresoObjetivo> porCumplir;
   final List<ProgresoObjetivo> logrados;
+  final PlanDeAhorro? plan;
+  final Future<void> Function()? alIrAMeta;
 
-  const _Resumen({required this.porCumplir, required this.logrados});
+  /// Edita el primero que se atrasa; `null` si ninguno.
+  final VoidCallback? alCambiarFecha;
+
+  const _Resumen({
+    required this.porCumplir,
+    required this.logrados,
+    required this.plan,
+    required this.alIrAMeta,
+    required this.alCambiarFecha,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -431,16 +494,65 @@ class _Resumen extends StatelessWidget {
     final llevas = suma(lista.map((x) => x.llevas));
     final meta = suma(lista.map((x) => x.objetivo.monto));
     final falta = suma(porCumplir.map((x) => x.falta));
-    final esteCiclo = aApartarEsteCiclo(porCumplir);
     final n = porCumplir.length;
     final titulo = sinPendientes ? 'Lograste' : 'Te faltan';
     final cifra = sinPendientes ? llevas : falta;
     final apoyo = sinPendientes
         ? 'en ${logrados.length} ${logrados.length == 1 ? 'objetivo' : 'objetivos'}'
         : 'en $n ${n == 1 ? 'objetivo' : 'objetivos'} · llevas ${enPesos(llevas)} de ${enPesos(meta)}';
+    final plan = this.plan;
+    final nombres = {for (final x in plan?.orden ?? const <ProgresoObjetivo>[]) x.objetivo.id: x.objetivo};
+    final veredicto = plan == null
+        ? null
+        : plan.todosATiempo
+            ? 'Con ${enPesos(plan.apartadoPorCiclo)} por ciclo llegas a todo a tiempo.'
+            : plan.necesarioPorCiclo == null
+                ? 'Con ${enPesos(plan.apartadoPorCiclo)} por ciclo llegas a tiempo a todo lo que aún tiene fecha por venir.'
+                : 'Con ${enPesos(plan.apartadoPorCiclo)} por ciclo no llegas a todo a tiempo. '
+                    'Para lograrlo necesitarías unos ${enPesos(plan.necesarioPorCiclo!)} por ciclo, '
+                    'o dale más tiempo a alguno.';
+
+    List<Widget> bloque(String encabezado, CicloDelPlan c) => [
+          const SizedBox(height: 10),
+          Text('$encabezado: ${enPesos(c.bolsa)}', style: textos.cuerpoFuerte),
+          for (final a in c.aportes)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                children: [
+                  ExcludeSemantics(child: Text(nombres[a.objetivoId]!.emoji, style: textos.cuerpo)),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(nombres[a.objetivoId]!.nombre, style: textos.cuerpo)),
+                  Text(enPesos(a.monto), style: textos.cuerpo),
+                ],
+              ),
+            ),
+          if (c.sobra.esPositivo)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('Te sobran ${enPesos(c.sobra)}: ya no los pide ningún objetivo.', style: textos.etiqueta),
+            ),
+        ];
+    String leer(String encabezado, CicloDelPlan c) => '$encabezado aparta ${montoEnPalabras(c.bolsa)}: '
+        '${[for (final a in c.aportes) '${montoEnPalabras(a.monto)} a ${nombres[a.objetivoId]!.nombre}'].join(', ')}';
+
+    DateTime dia(DateTime f) => DateTime.utc(f.year, f.month, f.day);
+    final diasQuedan =
+        plan == null ? 0 : dia(plan.esteCiclo.ciclo.fechaFin).difference(dia(DateTime.now())).inDays + 1;
+    final esteEncabezado = plan != null && diasQuedan > 0 && diasQuedan < plan.esteCiclo.ciclo.diasDelCiclo
+        ? 'Este ciclo (${diasQuedan == 1 ? 'queda 1 día' : 'quedan $diasQuedan días'})'
+        : 'Este ciclo';
+    final siguiente = plan?.siguienteCiclo;
+
     return TarjetaApp(
-      etiquetaSemantica: '$titulo ${montoEnPalabras(cifra)} $apoyo'
-          '${esteCiclo.esPositivo ? '. Este ciclo aparta ${montoEnPalabras(esteCiclo)} para ir a tiempo' : ''}',
+      etiquetaSemantica: [
+        '$titulo ${montoEnPalabras(cifra)} $apoyo',
+        if (plan != null) ...[
+          if (plan.esteCiclo.aportes.isNotEmpty) leer('Este ciclo', plan.esteCiclo),
+          if (siguiente != null) leer('El siguiente', siguiente),
+          veredicto!,
+        ],
+      ].join('. '),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -453,20 +565,44 @@ class _Resumen extends StatelessWidget {
             color: p.exito,
             alto: 8,
           ),
-          if (esteCiclo.esPositivo) ...[
+          if (!sinPendientes && plan == null) ...[
+            const SizedBox(height: 10),
+            Text(
+              'Define cuánto apartas por ciclo y te decimos cuánto va a cada objetivo.',
+              style: textos.cuerpo,
+            ),
+            if (alIrAMeta != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(onPressed: alIrAMeta, child: const Text('Definir mi meta de apartado')),
+              ),
+          ],
+          if (plan != null) ...[
+            const SizedBox(height: 14),
+            Text('Tu plan de ahorro', style: textos.seccion),
+            if (plan.esteCiclo.aportes.isNotEmpty) ...bloque(esteEncabezado, plan.esteCiclo),
+            if (siguiente != null) ...bloque('El siguiente', siguiente),
             const SizedBox(height: 10),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(Icons.savings_outlined, size: 18, color: p.texto2),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    'Este ciclo aparta ${enPesos(esteCiclo)} para ir a tiempo',
-                    style: textos.cuerpo,
-                  ),
+                Icon(
+                  plan.todosATiempo ? Icons.check_circle_outline : Icons.info_outline,
+                  size: 18,
+                  color: plan.todosATiempo ? p.exito : p.atencion,
                 ),
+                const SizedBox(width: 6),
+                Expanded(child: Text(veredicto!, style: textos.cuerpo)),
               ],
             ),
+            if (!plan.todosATiempo && (alIrAMeta != null || alCambiarFecha != null))
+              Wrap(
+                spacing: 8,
+                children: [
+                  if (alIrAMeta != null) TextButton(onPressed: alIrAMeta, child: const Text('Apartar más')),
+                  if (alCambiarFecha != null) TextButton(onPressed: alCambiarFecha, child: const Text('Cambiar fecha')),
+                ],
+              ),
           ],
         ],
       ),

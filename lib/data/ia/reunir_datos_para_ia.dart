@@ -57,7 +57,6 @@ Future<DatosParaIA?> reunirDatosParaIA(AlmacenLocal almacen, DateTime ahora) asy
     objetivos: [for (final o in await almacen.objetivos.listarTodos()) if (o.activo) o],
     saldoPorCuenta: saldoPorCuenta,
     hoy: ahora,
-    calculadora: calculadora,
   );
 
   return DatosParaIA(

@@ -39,6 +39,9 @@ class PantallaPatrimonio extends StatefulWidget {
   /// Para no eliminar mensualidades de ciclos ya cerrados sin reabrirlos.
   final CicloRepositorio? cicloRepositorio;
 
+  /// "Apartar más" del plan de ahorro de Objetivos: abre la meta de apartado.
+  final Future<void> Function()? alIrAMeta;
+
   const PantallaPatrimonio({
     super.key,
     required this.perfil,
@@ -52,6 +55,7 @@ class PantallaPatrimonio extends StatefulWidget {
     required this.alAbrirAjustes,
     this.categoriaIngresoRepositorio,
     this.cicloRepositorio,
+    this.alIrAMeta,
   });
 
   @override
@@ -97,6 +101,7 @@ class _PantallaPatrimonioState extends State<PantallaPatrimonio> {
                   ),
                 _Vista.objetivos => PantallaObjetivos(
                     embebida: true,
+                    alIrAMeta: widget.alIrAMeta,
                     perfil: widget.perfil,
                     objetivoRepositorio: widget.objetivoRepositorio,
                     cuentaRepositorio: widget.cuentaRepositorio,
