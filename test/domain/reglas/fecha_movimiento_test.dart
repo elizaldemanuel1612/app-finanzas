@@ -117,4 +117,53 @@ void main() {
       expect(r.esFalla, isTrue);
     });
   });
+
+  group('moverAOtroCiclo', () {
+    const calculadora = CalculadoraCiclo(12);
+    final ahora = DateTime(2026, 9, 5);
+
+    test('da otro movimiento con el ciclo y el mes de la fecha nueva', () {
+      final m = _movimiento(fecha: DateTime(2026, 7, 20), cicloId: '2026-07', periodoNatural: '2026-07');
+      final r = moverAOtroCiclo(
+        movimiento: m,
+        nuevaFecha: DateTime(2026, 9, 1),
+        calculadoraCiclo: calculadora,
+        nuevoClientId: 'nuevo',
+        ahora: ahora,
+      );
+      final nuevo = (r as Exito<Movimiento>).valor;
+      expect(nuevo.clientId, 'nuevo');
+      expect(nuevo.id, isNull);
+      expect(nuevo.cicloId, '2026-08');
+      expect(nuevo.periodoNatural, '2026-09');
+      expect(nuevo.monto, m.monto);
+      expect(nuevo.categoriaId, m.categoriaId);
+      expect(nuevo.descripcion, m.descripcion);
+    });
+
+    test('no deja una fecha futura', () {
+      final m = _movimiento(fecha: DateTime(2026, 7, 20), cicloId: '2026-07', periodoNatural: '2026-07');
+      final r = moverAOtroCiclo(
+        movimiento: m,
+        nuevaFecha: DateTime(2026, 9, 20),
+        calculadoraCiclo: calculadora,
+        nuevoClientId: 'nuevo',
+        ahora: ahora,
+      );
+      expect(r.esFalla, isTrue);
+    });
+
+    test('no mueve una mensualidad de compra a meses', () {
+      final m = _movimiento(fecha: DateTime(2026, 7, 20), cicloId: '2026-07', periodoNatural: '2026-07')
+          .copyWith(compraId: 'c', mensualidad: 1, meses: 3);
+      final r = moverAOtroCiclo(
+        movimiento: m,
+        nuevaFecha: DateTime(2026, 9, 1),
+        calculadoraCiclo: calculadora,
+        nuevoClientId: 'nuevo',
+        ahora: ahora,
+      );
+      expect(r.esFalla, isTrue);
+    });
+  });
 }

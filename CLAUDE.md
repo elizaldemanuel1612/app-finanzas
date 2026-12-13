@@ -70,7 +70,7 @@ Flujo de dependencias: `ui/` → `data/` (interfaces) → `domain/` → `core/`.
 Estas ya están codificadas y son fáciles de romper por accidente:
 
 - **Dinero solo como `Dinero` (centavos enteros).** `double` está prohibido en operaciones monetarias. Para convertir texto de captura se usa `Dinero.intentarDesdeTexto`, que parsea sin pasar por punto flotante en ningún punto. El MPC sí usa `double` internamente para estadística, pero redondea a `Dinero` en la frontera de salida.
-- **`Movimiento.copyWith` no acepta `cicloId` a propósito.** El ciclo se asigna al crear y jamás se recalcula (regla #5). Si hace falta cambiarlo, no es una edición: es otro movimiento.
+- **`Movimiento.copyWith` no acepta `cicloId` a propósito.** El ciclo se asigna al crear y jamás se recalcula (regla #5). Si hace falta cambiarlo, no es una edición: es otro movimiento. Por eso, al editar un gasto con una fecha de otro ciclo, `PantallaCaptura` guarda otro movimiento y anula el original (`moverAOtroCiclo`, `domain/reglas/fecha_movimiento.dart`, 2026-12-13; los dos ciclos deben estar abiertos); el usuario solo cambia la fecha.
 - **Nada se borra: se anula.** `MovimientoRepositorio.anular()` es el único "borrado" que existe (regla #3).
 - **Idempotencia por `clientId`.** `guardar()` con un `clientId` ya visto devuelve el existente en vez de duplicar (regla #2).
 - **`Categoria` es una jerarquía sellada** (`CategoriaFija` / `CategoriaVariable`), no un campo `tipo` con opcionales sueltos: así el compilador impide construir una fija sin monto o una variable sin presupuesto. El tipo lo declara el usuario, nunca se infiere del nombre (regla #8).
