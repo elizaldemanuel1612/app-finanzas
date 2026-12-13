@@ -5,13 +5,16 @@ import '../../data/repositorios/categoria_repositorio.dart';
 import '../../data/repositorios/ciclo_repositorio.dart';
 import '../../data/repositorios/movimiento_repositorio.dart';
 import '../../data/repositorios/reglas_aprendidas_repositorio.dart';
+import '../../domain/importacion/emoji_sugerido.dart';
 import '../../domain/modelos/categoria.dart';
 import '../../domain/modelos/categoria_ingreso.dart';
 import '../../domain/presupuesto/categorias.dart' as reglas_categoria;
+import '../comun/aviso.dart';
 import '../comun/aviso_gesto.dart';
 import '../comun/guia_rapida.dart';
 import '../comun/tema.dart';
 import 'editor_categoria_ingreso.dart';
+import 'hoja_arreglar_emojis.dart';
 import 'eliminar_categoria.dart';
 import 'pantalla_nueva_categoria.dart';
 
@@ -61,6 +64,21 @@ class _PantallaCategoriasState extends State<PantallaCategorias> {
       _categorias = categorias;
       _deIngreso = deIngreso;
     });
+  }
+
+  Future<void> _arreglarEmojis(List<ArregloDeEmoji> arreglos) async {
+    final cambiadas = await mostrarHojaArreglarEmojis(
+      context,
+      arreglos: arreglos,
+      categoriaRepositorio: widget.categoriaRepositorio,
+    );
+    if (cambiadas == null || cambiadas == 0 || !mounted) return;
+    await _cargar();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(cambiadas == 1 ? 'Listo, cambiaste 1 categoría' : 'Listo, cambiaste $cambiadas categorías')),
+      );
+    }
   }
 
   Future<void> _editarDeIngreso([CategoriaIngreso? existente]) async {
@@ -218,10 +236,23 @@ class _PantallaCategoriasState extends State<PantallaCategorias> {
     }
     final activas = categorias.where((c) => c.activa).toList();
     final archivadas = categorias.where((c) => !c.activa).toList();
+    final arreglos = arreglosDeEmoji(activas);
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        // Las de 🏷️ o con texto en el emoji (2026-12-12).
+        if (arreglos.isNotEmpty) ...[
+          Aviso.info(
+            titulo: arreglos.length == 1
+                ? '1 categoría sin un emoji claro'
+                : '${arreglos.length} categorías sin un emoji claro',
+            apoyo: 'Con un emoji propio las distingues de un vistazo al registrar.',
+            accion: 'Ponerles emoji',
+            onAccion: () => _arreglarEmojis(arreglos),
+          ),
+          const SizedBox(height: 12),
+        ],
         if (activas.isNotEmpty) ...[
           _encabezadoSeccion('Activas', activas.length),
           const SizedBox(height: 8),
@@ -292,7 +323,7 @@ class _PantallaCategoriasState extends State<PantallaCategorias> {
             );
             if (editada == true) await _cargar();
           },
-          leading: Text(c.emoji, style: const TextStyle(fontSize: 22)),
+          leading: Text(emojiParaMostrar(c.emoji), style: const TextStyle(fontSize: 22)),
           title: Text(c.nombre, style: const TextStyle(fontWeight: FontWeight.w700)),
           subtitle: Text(montoTexto),
           trailing: Switch(

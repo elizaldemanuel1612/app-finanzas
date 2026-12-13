@@ -6,8 +6,10 @@ import '../../data/repositorios/categoria_repositorio.dart';
 import '../../data/repositorios/ciclo_repositorio.dart';
 import '../../data/repositorios/movimiento_repositorio.dart';
 import '../../data/repositorios/reglas_aprendidas_repositorio.dart';
+import '../../domain/importacion/emoji_sugerido.dart';
 import '../../domain/modelos/categoria.dart';
 import '../../domain/presupuesto/categorias.dart';
+import '../comun/formateador_emoji.dart';
 import '../comun/formato_dinero.dart';
 import '../comun/popscope_descartar.dart';
 import '../comun/tema.dart';
@@ -46,7 +48,7 @@ class _PantallaNuevaCategoriaState extends State<PantallaNuevaCategoria> {
     text: _existente?.nombre,
   );
   late final _emojiControlador = TextEditingController(
-    text: _existente?.emoji ?? '🏷️',
+    text: _emojiInicial,
   );
   late final _montoControlador = TextEditingController(text: _montoInicial());
   late final _diaControlador = TextEditingController(text: _diaInicial());
@@ -56,6 +58,10 @@ class _PantallaNuevaCategoriaState extends State<PantallaNuevaCategoria> {
   bool _eliminando = false;
 
   Categoria? get _existente => widget.categoriaExistente;
+
+  /// Una nueva arranca vacía: al guardar sin elegir, se sugiere por el
+  /// nombre. Una existente muestra su emoji, uno solo (2026-12-12).
+  String get _emojiInicial => _existente == null ? '' : emojiParaMostrar(_existente!.emoji);
   bool get _editando => _existente != null;
 
   String? _montoInicial() {
@@ -74,7 +80,7 @@ class _PantallaNuevaCategoriaState extends State<PantallaNuevaCategoria> {
 
   bool get _hayCambiosSinGuardar =>
       _nombreControlador.text != (_existente?.nombre ?? '') ||
-      _emojiControlador.text != (_existente?.emoji ?? '🏷️') ||
+      _emojiControlador.text != _emojiInicial ||
       _montoControlador.text != (_montoInicial() ?? '') ||
       _diaControlador.text != _diaInicial() ||
       _esFija != (_existente is CategoriaFija);
@@ -110,7 +116,7 @@ class _PantallaNuevaCategoriaState extends State<PantallaNuevaCategoria> {
       resultado = crearCategoriaFija(
         id: id,
         nombre: _nombreControlador.text.trim(),
-        emoji: _emojiControlador.text.trim(),
+        emoji: emojiParaGuardar(_emojiControlador.text, _nombreControlador.text),
         montoFijoCentavos: monto,
         diaDelCiclo: dia,
         activa: activa,
@@ -120,7 +126,7 @@ class _PantallaNuevaCategoriaState extends State<PantallaNuevaCategoria> {
       resultado = crearCategoriaVariable(
         id: id,
         nombre: _nombreControlador.text.trim(),
-        emoji: _emojiControlador.text.trim(),
+        emoji: emojiParaGuardar(_emojiControlador.text, _nombreControlador.text),
         presupuestoMensualCentavos: monto,
         activa: activa,
         esNecesaria: esNecesaria,
@@ -207,7 +213,12 @@ class _PantallaNuevaCategoriaState extends State<PantallaNuevaCategoria> {
               const SizedBox(height: 12),
               TextField(
                 controller: _emojiControlador,
-                decoration: const InputDecoration(labelText: 'Emoji'),
+                inputFormatters: const [FormateadorUnEmoji()],
+                decoration: const InputDecoration(
+                  labelText: 'Emoji',
+                  helperText: 'Solo uno: elígelo en el teclado de emojis. Si lo dejas vacío, te ponemos uno.',
+                  helperMaxLines: 2,
+                ),
               ),
               const SizedBox(height: 20),
               const Text(
