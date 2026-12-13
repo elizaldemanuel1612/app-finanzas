@@ -56,6 +56,8 @@ Lo que cuenta es la estructura, la jerarquía, los textos exactos y los estados.
 **Etapa 3, Registrar en dos toques** (`pantallas/Registrar.dc.html`)
 - Teclado numérico propio. Chips compactos de fecha (Hoy), cuenta (la última usada) y nota.
 - Rejilla de categorías: tocar una guarda y cierra. Se resalta la sugerida.
+- **Dos columnas (2026-12-12).** En 4 columnas los nombres largos se cortaban ("Entrete…", "Depto …") y no se distinguían. Cada celda lleva el emoji a la izquierda y, a la derecha, el nombre completo en hasta 2 renglones y lo que le queda; cada renglón de la rejilla toma la altura de su celda más alta. En el mismo espacio caben casi las mismas categorías, porque cada celda es más baja.
+- **Un solo emoji por categoría (2026-12-12).** El campo "Emoji" del editor solo acepta uno (se queda con el último elegido; no deja escribir letras) y, si se deja vacío, se pone el sugerido por el nombre (`emojiParaGuardar`). Lo ya guardado con texto o varios emojis se pinta con uno solo (`emojiParaMostrar`), y Categorías avisa "N categorías sin un emoji claro" con **Ponerles emoji**: una hoja con el emoji sugerido de cada una (`arreglosDeEmoji`, `domain/importacion/emoji_sugerido.dart`), todas marcadas; el texto que estaba en el emoji pasa al nombre ("Depto · Internet") para no perderlo.
 - Sin monto, las categorías van deshabilitadas.
 - Quitar los medios genéricos "Tarjeta" y "Efectivo": solo cuentas reales (`cuentaDe`). **Corrección 2026-11-22:** se ofrecen todas las cuentas activas (sin ahorro), incluidas las base; esconder "Efectivo" al haber otra de efectivo dejaba fuera la cartera del usuario. La que no se use se archiva en Tus cuentas.
 - Voz y foto en el encabezado.

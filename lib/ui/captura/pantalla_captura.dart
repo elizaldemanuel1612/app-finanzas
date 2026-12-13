@@ -26,6 +26,7 @@ import '../../domain/clasificacion/historial_comercios.dart';
 import '../../domain/clasificacion/regla_aprendida.dart';
 import '../../domain/cuentas/compra_a_meses.dart';
 import '../../domain/cuentas/saldos.dart';
+import '../../domain/importacion/emoji_sugerido.dart';
 import '../../domain/modelos/categoria.dart';
 import '../../domain/modelos/cuenta.dart';
 import '../../domain/modelos/estado_movimiento.dart';
@@ -1141,7 +1142,9 @@ class _PantallaCapturaState extends State<PantallaCaptura> {
       ? BordeParaRegresar(alRegresar: () => Navigator.of(context).maybePop(), child: pantalla)
       : pantalla;
 
-  /// Rejilla de 4 columnas: emoji, nombre y cuánto le queda. Sin monto, las
+  /// Dos columnas: emoji a la izquierda y, a la derecha, el nombre completo
+  /// (hasta 2 renglones) y cuánto le queda (2026-12-12; en 4 columnas los
+  /// nombres largos se cortaban y no se distinguían). Sin monto, las
   /// categorías van deshabilitadas; la sugerida, resaltada.
   Widget _rejillaCategorias(bool hayMonto) {
     final p = ColoresApp.actual;
@@ -1160,13 +1163,7 @@ class _PantallaCapturaState extends State<PantallaCaptura> {
         return AnimatedOpacity(
           opacity: hayMonto ? 1 : 0.45,
           duration: Duracion.rapida,
-          child: GridView.count(
-            crossAxisCount: 4,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 0.72,
+          child: _DosColumnas(
             children: [
               for (final c in categorias)
                 _CeldaCategoria(
@@ -1191,6 +1188,33 @@ class _PantallaCapturaState extends State<PantallaCaptura> {
     if (quedan == null) return '';
     return quedan.esNegativo ? 'Pasada ${enPesos(quedan.absoluto)}' : enPesos(quedan);
   }
+}
+
+/// De dos en dos; cada renglón tan alto como su celda más alta, para que un
+/// nombre de dos renglones no descuadre a su vecina.
+class _DosColumnas extends StatelessWidget {
+  final List<Widget> children;
+  const _DosColumnas({required this.children});
+
+  @override
+  Widget build(BuildContext context) => Column(
+        children: [
+          for (var i = 0; i < children.length; i += 2)
+            Padding(
+              padding: EdgeInsets.only(top: i == 0 ? 0 : 8),
+              child: IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: children[i]),
+                    const SizedBox(width: 8),
+                    Expanded(child: i + 1 < children.length ? children[i + 1] : const SizedBox.shrink()),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      );
 }
 
 class _CeldaCategoria extends StatelessWidget {
@@ -1221,26 +1245,34 @@ class _CeldaCategoria extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(16),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+            child: Row(
               children: [
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 30,
+                  height: 30,
                   alignment: Alignment.center,
                   decoration: BoxDecoration(color: p.superficieHundida, shape: BoxShape.circle),
-                  child: Text(categoria.emoji, style: textos.seccion, textScaler: TextScaler.noScaling),
+                  // Uno solo, aunque el guardado traiga texto (2026-12-12).
+                  child: Text(emojiParaMostrar(categoria.emoji), style: textos.cuerpo, textScaler: TextScaler.noScaling),
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  categoria.nombre,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: textos.etiqueta.copyWith(color: p.texto, fontWeight: FontWeight.w600),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        categoria.nombre,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: textos.etiqueta.copyWith(color: p.texto, fontWeight: FontWeight.w600, height: 1.2),
+                      ),
+                      if (resto.isNotEmpty)
+                        Text(resto, maxLines: 1, overflow: TextOverflow.ellipsis, style: textos.etiqueta),
+                    ],
+                  ),
                 ),
-                if (resto.isNotEmpty)
-                  Text(resto, maxLines: 1, overflow: TextOverflow.ellipsis, style: textos.etiqueta),
               ],
             ),
           ),

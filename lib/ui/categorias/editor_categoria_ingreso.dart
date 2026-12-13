@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../data/repositorios/categoria_ingreso_repositorio.dart';
+import '../../domain/importacion/emoji_sugerido.dart';
 import '../../domain/modelos/categoria_ingreso.dart';
+import '../comun/formateador_emoji.dart';
 import '../comun/tema.dart';
 import '../comun/hoja.dart';
 
@@ -47,7 +49,7 @@ class _EditorCategoriaIngresoState extends State<_EditorCategoriaIngreso> {
       return;
     }
     setState(() => _guardando = true);
-    final emoji = _emoji.text.trim().isEmpty ? '💰' : _emoji.text.trim();
+    final emoji = emojisEn(_emoji.text).firstOrNull ?? '💰';
     final categoria = widget.existente?.copyWith(nombre: nombre, emoji: emoji) ??
         CategoriaIngreso(id: const Uuid().v4(), nombre: nombre, emoji: emoji);
     await widget.repositorio.guardar(categoria);
@@ -75,6 +77,7 @@ class _EditorCategoriaIngresoState extends State<_EditorCategoriaIngreso> {
                 child: TextField(
                   controller: _emoji,
                   textAlign: TextAlign.center,
+                  inputFormatters: const [FormateadorUnEmoji()],
                   decoration: const InputDecoration(labelText: 'Ícono'),
                 ),
               ),
