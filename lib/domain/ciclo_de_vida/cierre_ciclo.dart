@@ -103,7 +103,7 @@ Resultado<CicloGuardado> cerrarCiclo({
   final resultado = ciclo.cerrar();
   return switch (resultado) {
     Falla(:final mensaje) => Falla(mensaje),
-    Exito(:final valor) => Exito(CicloGuardado(ciclo: valor, snapshot: snapshot)),
+    Exito(:final valor) => Exito(CicloGuardado(ciclo: valor, snapshot: snapshot, cambiadoEn: snapshot.fechaCierre)),
   };
 }
 
@@ -111,11 +111,13 @@ Resultado<CicloGuardado> cerrarCiclo({
 /// snapshot anterior se **conserva** — no se borra al reabrir, así queda
 /// rastro de que hubo una reapertura en vez de perderse. Si el ciclo se
 /// vuelve a cerrar después, [cerrarCiclo] recalcula y sobrescribe.
-Resultado<CicloGuardado> reabrirCiclo(CicloGuardado guardado) {
+/// [cuando] queda como `cambiadoEn`, para que la sincronización respete la
+/// reapertura.
+Resultado<CicloGuardado> reabrirCiclo(CicloGuardado guardado, {DateTime? cuando}) {
   final resultado = guardado.ciclo.reabrir();
   return switch (resultado) {
     Falla(:final mensaje) => Falla(mensaje),
     Exito(:final valor) =>
-      Exito(CicloGuardado(ciclo: valor, snapshot: guardado.snapshot)),
+      Exito(CicloGuardado(ciclo: valor, snapshot: guardado.snapshot, cambiadoEn: cuando)),
   };
 }

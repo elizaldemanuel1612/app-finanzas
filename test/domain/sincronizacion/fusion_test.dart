@@ -49,6 +49,19 @@ void main() {
       expect(r2.subir['c']!['estado'], 'cerrado');
     });
 
+    test('un ciclo reabierto después del cierre se queda abierto (2026-12-13)', () {
+      final reabierto = {..._r('c', 'x', 'abierto'), 'cambiadoEn': '2026-12-13T10:00:00.000Z'};
+      final cerradoViejo = {..._r('c', 'y', 'cerrado'), 'cambiadoEn': '2026-12-01T10:00:00.000Z'};
+      expect(_fusionar([reabierto], [cerradoViejo]).local.single['estado'], 'abierto');
+      expect(_fusionar([cerradoViejo], [reabierto]).local.single['estado'], 'abierto');
+      // El cierre de antes de que existiera la fecha pierde contra la reapertura.
+      expect(_fusionar([reabierto], [_r('c', 'y', 'cerrado')]).local.single['estado'], 'abierto');
+      expect(_fusionar([_r('c', 'y', 'cerrado')], [reabierto]).local.single['estado'], 'abierto');
+      // Y un cierre nuevo gana a una reapertura vieja.
+      final cerradoNuevo = {..._r('c', 'y', 'cerrado'), 'cambiadoEn': '2026-12-14T10:00:00.000Z'};
+      expect(_fusionar([reabierto], [cerradoNuevo]).local.single['estado'], 'cerrado');
+    });
+
     test('igualdad por contenido, sin importar el orden de las llaves', () {
       final r = _fusionar([{'id': 'a', 'n': 1, 'm': {'y': 2, 'x': 1}, 'l': [1]}],
           [{'l': [1], 'm': {'x': 1, 'y': 2}, 'n': 1, 'id': 'a'}]);

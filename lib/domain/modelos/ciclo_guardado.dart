@@ -13,7 +13,13 @@ final class CicloGuardado {
   /// (ver `cierre_ciclo.dart`).
   final SnapshotCiclo? snapshot;
 
-  const CicloGuardado({required this.ciclo, this.snapshot});
+  /// Cuándo se cerró o se reabrió por última vez (2026-12-13). La fusión con
+  /// el respaldo en Drive se queda con el cambio más reciente: sin esto,
+  /// "cerrado gana" volvía a cerrar al sincronizar un ciclo que el usuario
+  /// acababa de reabrir. `null` en lo guardado antes de esa fecha.
+  final DateTime? cambiadoEn;
+
+  const CicloGuardado({required this.ciclo, this.snapshot, this.cambiadoEn});
 
   /// Nombres de campo iguales a los del documento `ciclos/{cicloId}`
   /// (paquete-construccion-final.md §4).
@@ -24,6 +30,7 @@ final class CicloGuardado {
         'etiqueta': ciclo.etiqueta,
         'estado': ciclo.estado.name,
         if (snapshot != null) 'snapshot': snapshot!.toJson(),
+        if (cambiadoEn != null) 'cambiadoEn': cambiadoEn!.toUtc().toIso8601String(),
       };
 
   factory CicloGuardado.fromJson(Map<String, dynamic> json) => CicloGuardado(
@@ -37,12 +44,13 @@ final class CicloGuardado {
         snapshot: json['snapshot'] == null
             ? null
             : SnapshotCiclo.fromJson(json['snapshot'] as Map<String, dynamic>),
+        cambiadoEn: json['cambiadoEn'] == null ? null : DateTime.parse(json['cambiadoEn'] as String),
       );
 
   @override
   bool operator ==(Object other) =>
-      other is CicloGuardado && other.ciclo == ciclo && other.snapshot == snapshot;
+      other is CicloGuardado && other.ciclo == ciclo && other.snapshot == snapshot && other.cambiadoEn == cambiadoEn;
 
   @override
-  int get hashCode => Object.hash(ciclo, snapshot);
+  int get hashCode => Object.hash(ciclo, snapshot, cambiadoEn);
 }

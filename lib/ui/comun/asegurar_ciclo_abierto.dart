@@ -62,7 +62,7 @@ Future<bool> asegurarCicloAbierto(
   );
   if (reabrir != true) return false;
 
-  final resultado = reabrirCiclo(guardado);
+  final resultado = reabrirCiclo(guardado, cuando: DateTime.now());
   if (resultado case Falla()) return false;
   await cicloRepositorio.guardar((resultado as Exito<CicloGuardado>).valor);
   return true;
