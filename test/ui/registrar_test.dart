@@ -3,10 +3,13 @@ import 'dart:io';
 import 'package:app_finanzas/core/money.dart';
 import 'package:app_finanzas/data/repositorios/cuenta_repositorio.dart';
 import 'package:app_finanzas/domain/modelos/categoria.dart';
+import 'package:app_finanzas/core/ciclo.dart';
 import 'package:app_finanzas/domain/modelos/cuenta.dart';
+import 'package:app_finanzas/domain/modelos/estado_movimiento.dart';
 import 'package:app_finanzas/domain/modelos/movimiento.dart';
 import 'package:app_finanzas/domain/modelos/perfil.dart';
 import 'package:app_finanzas/ui/captura/pantalla_captura.dart';
+import 'package:app_finanzas/ui/comun/formato_fecha.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -232,4 +235,77 @@ void main() {
     expect(guardados.first.fecha.month, DateTime(hoy.year, hoy.month + 3).month);
     expect(resultado, isNotNull);
   });
+
+  testWidgets('editar con una fecha de otro ciclo lo mueve: anula el original y guarda otro', (tester) async {
+    tester.view.physicalSize = const Size(390 * 3, 844 * 3);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final ahora = DateTime.now();
+    final hoy = DateTime(ahora.year, ahora.month, ahora.day);
+    final mesPasado = DateTime(ahora.year, ahora.month - 1, 5);
+    final calculadora = _perfil.calculadoraCiclo;
+    final original = conId(Movimiento(
+      clientId: 'orig',
+      fecha: mesPasado,
+      cicloId: calculadora.calcularPara(mesPasado).id,
+      periodoNatural: periodoNatural(mesPasado),
+      monto: const Dinero.pesos(200),
+      categoriaId: 'salidas',
+      medio: MedioPago.tarjeta,
+      descripcion: 'Cine',
+      estado: EstadoMovimiento.activo,
+      origenCaptura: OrigenCaptura.manual,
+    ));
+    final movimientos = MovimientoRepositorioMemoria([original]);
+    Object? resultado;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () async {
+              resultado = await Navigator.of(context).push<Object?>(MaterialPageRoute(
+                builder: (_) => PantallaCaptura(
+                  perfil: _perfil,
+                  categoriaRepositorio: CategoriaRepositorioMemoria([
+                    const CategoriaVariable(
+                      id: 'salidas',
+                      nombre: 'Salidas',
+                      emoji: '🍿',
+                      activa: true,
+                      esNecesaria: false,
+                      presupuestoMensualCentavos: Dinero.pesos(3850),
+                    ),
+                  ]),
+                  movimientoRepositorio: movimientos,
+                  reglasAprendidasRepositorio: ReglasAprendidasRepositorioMemoria(),
+                  cicloRepositorio: CicloRepositorioMemoria(),
+                  documentos: Directory.systemTemp,
+                  paraEditar: original,
+                ),
+              ));
+            },
+            child: const Text('abrir'),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.text('abrir'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text(fechaCorta(mesPasado)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Hoy'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Guardar cambios'));
+    await tester.pumpAndSettle();
+
+    final nuevo = resultado! as Movimiento;
+    expect(nuevo.clientId, isNot('orig'));
+    expect(nuevo.cicloId, calculadora.calcularPara(hoy).id);
+    expect(nuevo.monto, const Dinero.pesos(200));
+    final todos = await movimientos.listarTodos();
+    expect(todos.firstWhere((m) => m.clientId == 'orig').estado, EstadoMovimiento.anulado);
+    expect(todos.where((m) => m.estado == EstadoMovimiento.activo), hasLength(1));
+  });
 }
+

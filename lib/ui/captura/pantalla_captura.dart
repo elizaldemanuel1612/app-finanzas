@@ -446,22 +446,69 @@ class _PantallaCapturaState extends State<PantallaCaptura> {
     super.dispose();
   }
 
-  /// Rango que el calendario del [SelectorFecha] puede tocar. Al crear, no
-  /// hay tope inferior estricto y el superior es hoy (regla de que un gasto
-  /// no puede ser futuro). Al editar, el rango se acota al ciclo del
-  /// movimiento — así el calendario **físicamente no deja salir del
-  /// ciclo** (regla no negociable #5), y `editarFechaMovimiento` queda de
-  /// respaldo por si este cálculo se equivocara.
+  /// Rango que el calendario del [SelectorFecha] puede tocar: el último
+  /// año hasta hoy (un gasto no puede ser futuro), al crear y al editar.
+  /// Al editar, una fecha de otro ciclo ya no se rechaza (2026-12-13): se
+  /// guarda como otro movimiento y el original se anula (`moverAOtroCiclo`,
+  /// regla #5), sin que el usuario tenga que borrarlo y capturarlo de nuevo.
   ({DateTime primera, DateTime ultima}) get _rangoFecha {
     final ahora = DateTime.now();
     final hoy = DateTime(ahora.year, ahora.month, ahora.day);
-    final paraEditar = widget.paraEditar;
-    if (paraEditar == null) {
-      return (primera: hoy.subtract(const Duration(days: 365)), ultima: hoy);
+    final desde = hoy.subtract(const Duration(days: 365));
+    final original = widget.paraEditar?.fecha;
+    final primera = original != null && original.isBefore(desde)
+        ? DateTime(original.year, original.month, original.day)
+        : desde;
+    return (primera: primera, ultima: hoy);
+  }
+
+  /// La fecha nueva es de otro ciclo: el gasto se vuelve otro movimiento
+  /// (regla #5) y el original se anula (regla #3). Los dos ciclos tienen que
+  /// estar abiertos.
+  Future<void> _moverAOtroCiclo(
+    Movimiento original,
+    String cicloNuevo,
+    Dinero monto,
+    Categoria categoria,
+    String descripcion,
+  ) async {
+    void fallar(String mensaje) => setState(() {
+          _error = mensaje;
+          _guardando = false;
+        });
+    for (final (cicloId, esCaptura) in [(original.cicloId, false), (cicloNuevo, true)]) {
+      final abierto = await asegurarCicloAbierto(
+        context,
+        cicloId: cicloId,
+        cicloRepositorio: widget.cicloRepositorio,
+        esCaptura: esCaptura,
+      );
+      if (!mounted) return;
+      if (!abierto) return fallar('Para cambiar la fecha, los dos ciclos tienen que estar abiertos.');
     }
-    final ciclo = widget.perfil.calculadoraCiclo.calcularPara(paraEditar.fecha);
-    final ultima = ciclo.fechaFin.isAfter(hoy) ? hoy : ciclo.fechaFin;
-    return (primera: ciclo.fechaInicio, ultima: ultima);
+    final movido = moverAOtroCiclo(
+      movimiento: original,
+      nuevaFecha: _fecha,
+      calculadoraCiclo: widget.perfil.calculadoraCiclo,
+      nuevoClientId: _uuid.v4(),
+      ahora: DateTime.now(),
+    );
+    switch (movido) {
+      case Falla(:final mensaje):
+        return fallar(mensaje);
+      case Exito(:final valor):
+        final nuevo = valor.copyWith(
+          monto: monto,
+          categoriaId: categoria.id,
+          medio: _medio,
+          descripcion: descripcion,
+          cuentaId: _cuentaId,
+        );
+        final guardado = await widget.movimientoRepositorio.guardar(nuevo);
+        await widget.movimientoRepositorio.anular(original.id ?? original.clientId);
+        if (!mounted) return;
+        Navigator.of(context).pop(guardado);
+    }
   }
 
   Future<void> _registrar() async {
@@ -524,6 +571,11 @@ class _PantallaCapturaState extends State<PantallaCaptura> {
           _error = mensaje;
           _guardando = false;
         });
+        return;
+      }
+      final cicloNuevo = calculadoraCiclo.calcularPara(_fecha).id;
+      if (cicloNuevo != paraEditar.cicloId) {
+        await _moverAOtroCiclo(paraEditar, cicloNuevo, monto, categoria, descripcion);
         return;
       }
       final conFecha = editarFechaMovimiento(

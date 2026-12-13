@@ -41,3 +41,45 @@ Resultado<Movimiento> editarFechaMovimiento({
     periodoNatural: periodoNatural(nuevaFecha),
   ));
 }
+
+/// Cambiar un gasto a una fecha de **otro ciclo** (2026-12-13): como la
+/// regla #5 no deja recalcular el `cicloId`, no es una edición sino otro
+/// movimiento — el que da esta función, con [nuevoClientId], el ciclo y el
+/// periodo natural de [nuevaFecha] y todo lo demás igual. Quien lo usa
+/// anula el original (regla #3) y guarda este; así el usuario solo cambia
+/// la fecha. Una mensualidad de compra a meses no se mueve sola (su fecha
+/// la fija la compra), y la fecha no puede ser futura.
+Resultado<Movimiento> moverAOtroCiclo({
+  required Movimiento movimiento,
+  required DateTime nuevaFecha,
+  required CalculadoraCiclo calculadoraCiclo,
+  required String nuevoClientId,
+  required DateTime ahora,
+}) {
+  if (movimiento.esAMeses) {
+    return const Falla('La fecha de una mensualidad la fija su compra a meses.');
+  }
+  final futura = validarFechaCaptura(nuevaFecha, ahora: ahora);
+  if (futura case Falla(:final mensaje)) return Falla(mensaje);
+  final m = movimiento;
+  return Exito(Movimiento(
+    clientId: nuevoClientId,
+    fecha: nuevaFecha,
+    cicloId: calculadoraCiclo.calcularPara(nuevaFecha).id,
+    periodoNatural: periodoNatural(nuevaFecha),
+    monto: m.monto,
+    categoriaId: m.categoriaId,
+    medio: m.medio,
+    descripcion: m.descripcion,
+    estado: m.estado,
+    origenCaptura: m.origenCaptura,
+    ticketId: m.ticketId,
+    fotoUrl: m.fotoUrl,
+    clasificadoPorIA: m.clasificadoPorIA,
+    confianzaIA: m.confianzaIA,
+    granularidad: m.granularidad,
+    idOrigen: m.idOrigen,
+    cuentaId: m.cuentaId,
+    yaEnDeuda: m.yaEnDeuda,
+  ));
+}
