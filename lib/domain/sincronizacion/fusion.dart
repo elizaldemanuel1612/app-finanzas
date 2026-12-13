@@ -62,9 +62,10 @@ String Function(Map<String, dynamic>)? claveDeArchivo(String nombre) => switch (
 /// - [anularEnVezDeBorrar]: para movimientos (regla #3): lo que sobra en la
 ///   nube no se borra, se sube con `estado: anulado`.
 ///
-/// Al chocar dos versiones de un mismo registro: `anulado` gana siempre, un
-/// ciclo `cerrado` gana sobre uno abierto (regla #6) y, fuera de eso, gana
-/// el dispositivo.
+/// Al chocar dos versiones de un mismo registro: `anulado` gana siempre; en
+/// ciclos, el cierre o la reapertura más reciente (`cambiadoEn`), y si
+/// ninguno la trae, `cerrado` gana sobre abierto (regla #6); fuera de eso,
+/// gana el dispositivo.
 ResultadoFusion fusionarColeccion({
   required List<Map<String, dynamic>> local,
   required Map<String, Map<String, dynamic>> nube,
@@ -149,6 +150,15 @@ Map<String, dynamic> _ganador(Map<String, dynamic> local, Map<String, dynamic> n
   final lAnulado = local['estado'] == 'anulado';
   final nAnulado = nube['estado'] == 'anulado';
   if (lAnulado != nAnulado) return lAnulado ? local : nube;
+  // Ciclos: gana el cierre o la reapertura más reciente (`cambiadoEn`);
+  // uno con fecha gana a uno de antes de que existiera.
+  final lCambio = local['cambiadoEn'] as String?;
+  final nCambio = nube['cambiadoEn'] as String?;
+  if (lCambio != nCambio) {
+    if (lCambio == null) return nube;
+    if (nCambio == null) return local;
+    return DateTime.parse(lCambio).isBefore(DateTime.parse(nCambio)) ? nube : local;
+  }
   final lCerrado = local['estado'] == 'cerrado';
   final nCerrado = nube['estado'] == 'cerrado';
   if (lCerrado != nCerrado) return lCerrado ? local : nube;

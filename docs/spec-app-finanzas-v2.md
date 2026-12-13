@@ -152,7 +152,7 @@ Los datos viven en el dispositivo (la captura nunca depende de la red, §4.1). E
 
 **Después**, con el respaldo activo, se sincroniza solo al abrir la app, al volver a ella, al salir de ella y con "Sincronizar ahora". La fusión es de tres vías contra la última sincronización (las claves que ambos lados tenían): lo que se borró en un lado se borra en el otro en vez de "revivir". Reglas al fusionar un mismo registro:
 - `estado: anulado` gana siempre (movimientos, ingresos extra): una anulación nunca se pierde.
-- Un ciclo `cerrado` gana sobre uno abierto (regla #6).
+- En ciclos gana el cierre o la reapertura más reciente (`cambiadoEn`, 2026-12-13): reabrir un ciclo es una decisión explícita del usuario (regla #6) y la sincronización no debe deshacerla. Si ninguna de las dos versiones trae fecha (guardadas antes), el ciclo `cerrado` gana sobre uno abierto.
 - Fuera de eso, gana el dispositivo que sincroniza (la escritura más reciente que llega).
 
 Claves: categorías, ciclos e ingresos por `id`; movimientos por `clientId` (regla #2); reglas aprendidas por `patron`; ajustes de presupuesto por `cicloId|categoriaId|cuando`; perfil es un solo documento.

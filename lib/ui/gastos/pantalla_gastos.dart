@@ -295,7 +295,7 @@ class _PantallaGastosState extends State<PantallaGastos> {
     if (confirmado != true) return;
     final guardado = await widget.cicloRepositorio.buscarPorId(ciclo.id);
     if (guardado == null) return;
-    if (reabrirCiclo(guardado) case Exito(:final valor)) {
+    if (reabrirCiclo(guardado, cuando: DateTime.now()) case Exito(:final valor)) {
       await widget.cicloRepositorio.guardar(valor);
     }
     await _refrescar();

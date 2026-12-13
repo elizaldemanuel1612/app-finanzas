@@ -213,7 +213,7 @@ class _PantallaCierreCicloState extends State<PantallaCierreCiclo> {
     if (confirmado != true || !mounted) return;
 
     setState(() => _procesando = true);
-    final resultado = reabrirCiclo(guardado);
+    final resultado = reabrirCiclo(guardado, cuando: DateTime.now());
     switch (resultado) {
       case Falla(:final mensaje):
         if (!mounted) return;

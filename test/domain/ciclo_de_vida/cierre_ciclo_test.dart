@@ -183,6 +183,7 @@ void main() {
       final guardado = (resultado as Exito<CicloGuardado>).valor;
       expect(guardado.ciclo.estado, EstadoCiclo.cerrado);
       expect(guardado.snapshot, snapshot);
+      expect(guardado.cambiadoEn, snapshot.fechaCierre);
     });
 
     test('falla si el ciclo ya está cerrado', () {
@@ -211,11 +212,14 @@ void main() {
         renglones: const [],
       );
       final cerrado = CicloGuardado(ciclo: _ciclo.cerrar().valorOLanza, snapshot: snapshot);
-      final resultado = reabrirCiclo(cerrado);
+      final resultado = reabrirCiclo(cerrado, cuando: DateTime.utc(2026, 8, 20));
       expect(resultado.esExito, isTrue);
       final reabierto = (resultado as Exito<CicloGuardado>).valor;
       expect(reabierto.ciclo.estado, EstadoCiclo.abierto);
       expect(reabierto.snapshot, snapshot);
+      expect(reabierto.cambiadoEn, DateTime.utc(2026, 8, 20));
+      expect(reabierto.toJson()['cambiadoEn'], '2026-08-20T00:00:00.000Z');
+      expect(CicloGuardado.fromJson(reabierto.toJson()), reabierto);
     });
 
     test('falla si el ciclo ya está abierto', () {
